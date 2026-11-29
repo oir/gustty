@@ -72,7 +72,7 @@ struct AboutView: View {
                     Text(AppInfo.displayName)
                         .bold()
                         .font(.title)
-                    Text("Fast, native, feature-rich terminal \nemulator pushing modern features.")
+                    Text("A fork of Ghostty with\nlightweight agent tools.")
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                         .font(.caption)
