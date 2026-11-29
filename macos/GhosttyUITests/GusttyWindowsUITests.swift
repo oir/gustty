@@ -412,7 +412,12 @@ final class GusttyWindowsUITests: GhosttyCustomConfigCase {
 
         // Use native dragging, not a Gustty move command. Assert sidebar changes
         // before issuing a query that could reconcile the shared registry.
-        first.tabs["First second"].press(forDuration: 0.3, thenDragTo: other.tabs["Other original"])
+        first.tabs["First second"].click(forDuration: 0.3, thenDragTo: other.tabs["Other original"])
+        let afterDrag = XCTAttachment(string: app.debugDescription)
+        afterDrag.name = "windows-native-drag-accessibility"
+        afterDrag.lifetime = .keepAlways
+        add(afterDrag)
+        capture(other, "windows-native-drag-target")
         assertRows(app.windows["First original"], present: [alpha], absent: [beta, gamma])
         assertRows(other, present: [beta, gamma], absent: [alpha])
         XCTAssertTrue(other.wait(for: \.tabs.count, toEqual: 3, timeout: 5))
