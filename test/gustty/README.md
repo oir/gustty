@@ -308,9 +308,30 @@ curated live coverage is in `claude-hooks/validation.json`. The account-free
 regression substitutes a fake Claude while exercising the actual launcher,
 decoder and reducer, including privacy filtering and normal-exit cleanup.
 These checks do not validate the real app's restoration or notification UI,
-coexistence with user-defined hooks, interruption, arbitrary parallel tools or
+interruption, arbitrary parallel tools or
 automatic plain `claude` launching. The probe's restricted launch options also
 disable automatic resumption, as reported by the existing launcher.
+
+To check coexistence with user-defined hooks against installed providers, run:
+
+```sh
+python3 -B test/gustty/test-hook-coexistence.py --binary PATH/Gustty.app/Contents/MacOS/gustty
+```
+
+This captures the shipped launcher's arguments using fake providers, then passes
+those hook definitions to the real provider's settings loader. Codex's
+`hooks/list` must retain all Gustty events alongside user and trusted-project
+hooks in both TOML and JSON. Claude must run user, project and local SessionStart
+hooks alongside Gustty's handler. The check uses disposable settings, no account
+credentials and no model requests: Codex only lists definitions, while Claude's
+fixture blocks its prompt before inference. Missing providers are reported as
+skipped. Validated with Codex 0.172.0 and Claude Code 2.1.332.
+
+These checks cover file-based hooks. Supplying another Codex `-c hooks.EVENT=...`
+flag after Gustty's flag replaces that event in the same command-line layer;
+use the provider's hook files to add hooks alongside Gustty. Claude's explicit
+`--settings` option is already excluded from tracked launches. Normal provider
+hook trust and administrative restrictions still apply.
 
 For a live desktop check, obtain permission before opening the isolated app.
 Launch Claude through Gustty in one pane and keep typing in another. Exercise
