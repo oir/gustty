@@ -65,6 +65,10 @@ it. The loader checks approval and rejects changed or unapproved bundles, even
 for requests sent directly to the control socket. CLI commands cannot install
 or approve code.
 
+On launch, Gustty removes staging copies abandoned by interrupted installations.
+It leaves an installation in progress alone. If an update leaves a previous
+extension copy behind for recovery, Gustty keeps it and shows its location.
+
 To update an extension, rebuild your source bundle and use **Install Extension…**
 again. Editing the source doesn't change the installed copy. Open panes keep
 their loaded code and state, so restart Gustty to use an update if the extension

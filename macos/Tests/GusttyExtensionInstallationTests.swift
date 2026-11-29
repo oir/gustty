@@ -3,6 +3,87 @@ import Testing
 @testable import Ghostty
 
 struct GusttyExtensionInstallationTests {
+    @Test func cleanupDoesNotCreateStorageAndSkipsAnActiveInstaller() throws {
+        let fixture = try Fixture()
+        #expect(try fixture.store.cleanupStaging().recoveryCopies.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: fixture.store.root.path))
+        let prepared = try fixture.store.prepare(fixture.source)
+        let anotherApp = GusttyExtensionInstallation(root: fixture.store.root)
+        #expect(try anotherApp.cleanupStaging().recoveryCopies.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: prepared.bundle.path))
+        #expect(throws: (any Error).self) { try anotherApp.prepare(fixture.source) }
+        prepared.discard()
+        #expect(!FileManager.default.fileExists(atPath: prepared.staging.path))
+        let next = try anotherApp.prepare(fixture.source)
+        next.discard()
+    }
+
+    @Test func cleanupRemovesAbandonedStagingButKeepsInstalledCodeAndRecoveryCopies() throws {
+        let fixture = try Fixture()
+        let installed = try fixture.store.prepare(fixture.source)
+        try fixture.store.install(installed)
+        installed.discard()
+        let receipts = try Data(contentsOf: fixture.store.root.appendingPathComponent("ExtensionApprovals.json"))
+        // Dropping the owner releases its lease, as process exit would do.
+        func abandon(recovery: Bool) throws -> URL {
+            let prepared = try fixture.store.prepare(fixture.source)
+            if recovery {
+                try FileManager.default.copyItem(at: fixture.source, to: prepared.staging.appendingPathComponent("previous.gustty"))
+            }
+            return prepared.staging
+        }
+        let abandoned = try abandon(recovery: false)
+        let recovery = try abandon(recovery: true).appendingPathComponent("previous.gustty")
+        let report = try fixture.store.cleanupStaging()
+        #expect(report.failures.isEmpty)
+        #expect(report.recoveryCopies.map { $0.resolvingSymlinksInPath() } == [recovery.resolvingSymlinksInPath()])
+        #expect(!FileManager.default.fileExists(atPath: abandoned.path))
+        #expect(try GusttyExtensionBundle.inspect(recovery).fingerprint == installed.metadata.fingerprint)
+        #expect(try fixture.store.approvedBundle(named: "session-tasks").1.fingerprint == installed.metadata.fingerprint)
+        #expect(try Data(contentsOf: fixture.store.root.appendingPathComponent("ExtensionApprovals.json")) == receipts)
+        #expect(try fixture.store.cleanupStaging().recoveryCopies.map { $0.resolvingSymlinksInPath() } == [recovery.resolvingSymlinksInPath()],
+                "Recovery copies survive subsequent launches")
+    }
+
+    @Test func cleanupDoesNotFollowLinksOrRemoveUnrelatedFiles() throws {
+        let fixture = try Fixture()
+        let prepared = try fixture.store.prepare(fixture.source)
+        prepared.discard()
+        let unrelated = fixture.store.root.appendingPathComponent(".extension-install-not-a-uuid")
+        let file = fixture.store.root.appendingPathComponent(".extension-install-\(UUID())")
+        let link = fixture.store.root.appendingPathComponent(".extension-install-\(UUID())")
+        try FileManager.default.createDirectory(at: unrelated, withIntermediateDirectories: false)
+        try Data("keep".utf8).write(to: file)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: fixture.source)
+        let report = try fixture.store.cleanupStaging()
+        #expect(report.failures.count == 2)
+        #expect(report.recoveryCopies.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: unrelated.path))
+        #expect(try String(contentsOf: file, encoding: .utf8) == "keep")
+        #expect(try FileManager.default.destinationOfSymbolicLink(atPath: link.path) == fixture.source.path)
+        #expect(try String(contentsOf: fixture.executable, encoding: .utf8) == "fixture executable")
+    }
+
+    @Test func failedRollbackReportsAndPreservesThePreviousCopy() throws {
+        let fixture = try Fixture()
+        let first = try fixture.store.prepare(fixture.source)
+        try fixture.store.install(first)
+        first.discard()
+        try Data("updated resource".utf8).write(to: fixture.source.appendingPathComponent("Contents/Resources/value"))
+        let update = try fixture.store.prepare(fixture.source)
+        let recovery = update.staging.appendingPathComponent("previous.gustty", isDirectory: true)
+        do {
+            try fixture.store.install(update, manager: FailingUpdateAndRollbackFileManager())
+            Issue.record("The failed update unexpectedly succeeded")
+        } catch {
+            #expect(error.localizedDescription.contains("could not be restored"))
+            #expect(error.localizedDescription.contains(recovery.path))
+        }
+        update.discard()
+        #expect(try GusttyExtensionBundle.inspect(recovery).fingerprint == first.metadata.fingerprint)
+        #expect(try fixture.store.cleanupStaging().recoveryCopies.map { $0.resolvingSymlinksInPath() } == [recovery.resolvingSymlinksInPath()])
+    }
+
     @MainActor @Test func inspectionChecksApprovalWithoutExecutingTheBundle() throws {
         let fixture = try Fixture()
         let loader = GusttyNativeExtensionLoader(installation: fixture.store)
@@ -227,6 +308,15 @@ struct GusttyExtensionInstallationTests {
         override func setAttributes(_ attributes: [FileAttributeKey: Any], ofItemAtPath path: String) throws {
             failedPath = path
             throw NSError(domain: NSPOSIXErrorDomain, code: Int(EPERM))
+        }
+    }
+
+    private final class FailingUpdateAndRollbackFileManager: FileManager, @unchecked Sendable {
+        override func moveItem(at source: URL, to destination: URL) throws {
+            if source.deletingLastPathComponent().lastPathComponent.hasPrefix(".extension-install-") {
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(EIO))
+            }
+            try super.moveItem(at: source, to: destination)
         }
     }
 

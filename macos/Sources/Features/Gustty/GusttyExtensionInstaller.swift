@@ -9,6 +9,10 @@ extension AppDelegate {
         item.identifier = .init("gustty-install-extension")
         let index = menu.items.firstIndex { $0.isSeparatorItem } ?? menu.items.count
         menu.insertItem(item, at: index)
+        // Unit-test hosts use explicit disposable stores in their tests.
+        guard NSClassFromString("XCTestCase") == nil,
+              ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
+        GusttyExtensionInstaller.shared.cleanupAfterLaunch()
     }
 
     @objc func installGusttyExtension(_ sender: Any?) { GusttyExtensionInstaller.shared.show() }
@@ -19,6 +23,28 @@ extension AppDelegate {
 final class GusttyExtensionInstaller {
     static let shared = GusttyExtensionInstaller()
     private var busy = false
+
+    func cleanupAfterLaunch() {
+        guard !busy else { return }
+        busy = true
+        Task { @MainActor in
+            defer { busy = false }
+            do {
+                let result = try await Task.detached { try GusttyExtensionInstallation.shared.cleanupStaging() }.value
+                for failure in result.failures { Ghostty.logger.warning("Extension staging cleanup: \(failure)") }
+                guard !result.recoveryCopies.isEmpty else { return }
+                let alert = NSAlert()
+                alert.messageText = "Extension Recovery Copies Found"
+                alert.informativeText = "Previous extension copies were kept after an interrupted or failed update. Review them before deleting them.\n\n"
+                    + result.recoveryCopies.map(\.path).joined(separator: "\n\n")
+                alert.addButton(withTitle: "OK")
+                alert.addButton(withTitle: "Show in Finder")
+                if await present(alert) == .alertSecondButtonReturn {
+                    NSWorkspace.shared.activateFileViewerSelecting(result.recoveryCopies)
+                }
+            } catch { Ghostty.logger.warning("Extension staging cleanup: \(error.localizedDescription)") }
+        }
+    }
 
     func show() {
         guard !busy else { return }
@@ -50,6 +76,9 @@ final class GusttyExtensionInstaller {
                 let done = NSAlert()
                 done.messageText = "\(name) installed"
                 done.informativeText = "Open it from a Gustty terminal:\n\"$GUSTTY_CLI\" +gustty utility \(name)\n\nIf this extension is already open, restart Gustty to use the updated version."
+                if let recovery = prepared.recoveryCopy {
+                    done.informativeText += "\n\nThe previous copy could not be removed and is kept at:\n\(recovery.path)"
+                }
                 done.addButton(withTitle: "OK")
                 _ = await present(done)
             } catch {

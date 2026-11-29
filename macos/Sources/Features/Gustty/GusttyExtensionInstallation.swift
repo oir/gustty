@@ -36,11 +36,49 @@ struct GusttyExtensionInstallation: Sendable {
         let bundle: URL
         let metadata: GusttyExtensionBundle
         let replacing: Bool
+        fileprivate let lease: GusttyExtensionInstallationLease
+        var recoveryCopy: URL? {
+            let previous = staging.appendingPathComponent("previous.gustty", isDirectory: true)
+            return (try? FileManager.default.attributesOfItem(atPath: previous.path)) == nil ? nil : previous
+        }
         func discard() {
+            defer { lease.release() }
             // Preserve the previous installation if a failed rollback left it here.
-            guard !FileManager.default.fileExists(atPath: staging.appendingPathComponent("previous.gustty").path) else { return }
+            guard recoveryCopy == nil else { return }
             try? FileManager.default.removeItem(at: staging)
         }
+    }
+
+    struct Cleanup: Sendable {
+        var recoveryCopies: [URL] = []
+        var failures: [String] = []
+    }
+
+    /// A process lock covers staging, approval and installation. A new app may
+    /// sweep abandoned snapshots only when no other installer is using them.
+    /// Quitting or crashing releases the lock without needing a PID heuristic.
+    func cleanupStaging() throws -> Cleanup {
+        guard FileManager.default.fileExists(atPath: root.path) else { return .init() }
+        try checkDirectory(root)
+        guard let lease = try GusttyExtensionInstallationLease.acquire(root: root) else { return .init() }
+        defer { lease.release() }
+        var result = Cleanup()
+        let prefix = ".extension-install-"
+        for staging in try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil).sorted(by: { $0.path < $1.path }) {
+            let name = staging.lastPathComponent
+            guard name.hasPrefix(prefix), UUID(uuidString: String(name.dropFirst(prefix.count))) != nil else { continue }
+            do {
+                // Never follow symlinks, or remove an unrelated file/directory.
+                try checkDirectory(staging)
+                let previous = staging.appendingPathComponent("previous.gustty", isDirectory: true)
+                if (try? FileManager.default.attributesOfItem(atPath: previous.path)) != nil {
+                    result.recoveryCopies.append(previous)
+                } else {
+                    try FileManager.default.removeItem(at: staging)
+                }
+            } catch { result.failures.append("\(staging.path): \(error.localizedDescription)") }
+        }
+        return result
     }
 
     func installedNames() throws -> [String] {
@@ -81,6 +119,9 @@ struct GusttyExtensionInstallation: Sendable {
     func prepare(_ source: URL) throws -> Prepared {
         let original = try GusttyExtensionBundle.inspect(source)
         try ensureDirectories()
+        guard let lease = try GusttyExtensionInstallationLease.acquire(root: root) else {
+            throw failure("Another extension installation is in progress. Finish or cancel it before trying again")
+        }
         let staging = root.appendingPathComponent(".extension-install-\(UUID())", isDirectory: true)
         try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: false,
                                                attributes: [.posixPermissions: 0o700])
@@ -97,7 +138,8 @@ struct GusttyExtensionInstallation: Sendable {
                 throw failure("That name already belongs to another extension. Rename the source bundle before installing")
             }
             return .init(staging: staging, bundle: bundle, metadata: snapshot,
-                         replacing: FileManager.default.fileExists(atPath: bundles.appendingPathComponent(snapshot.name + ".gustty").path))
+                         replacing: FileManager.default.fileExists(atPath: bundles.appendingPathComponent(snapshot.name + ".gustty").path),
+                         lease: lease)
         } catch {
             try? FileManager.default.removeItem(at: staging)
             throw error
@@ -106,6 +148,7 @@ struct GusttyExtensionInstallation: Sendable {
 
     /// Caller must obtain UI approval for this Prepared value first.
     func install(_ prepared: Prepared, manager: FileManager = .default) throws {
+        defer { prepared.lease.release() }
         try checkDirectory(root)
         try checkDirectory(bundles)
         guard prepared.staging.deletingLastPathComponent().path == root.path,
@@ -140,6 +183,9 @@ struct GusttyExtensionInstallation: Sendable {
         } catch {
             try? manager.removeItem(at: destination)
             if exists { try? manager.moveItem(at: previous, to: destination) }
+            if let recovery = prepared.recoveryCopy {
+                throw failure("\(error.localizedDescription)\n\nThe previous extension could not be restored. Its recovery copy is kept at:\n\(recovery.path)")
+            }
             throw error
         }
     }
@@ -172,5 +218,39 @@ struct GusttyExtensionInstallation: Sendable {
 
     private func failure(_ message: String) -> GusttyNativeExtensionError {
         .init(code: "extension_install_required", message: message)
+    }
+}
+
+/// Shared by Prepared copies crossing task boundaries; release is idempotent.
+private final class GusttyExtensionInstallationLease: @unchecked Sendable {
+    private let mutex = NSLock()
+    private var descriptor: Int32
+
+    private init(_ descriptor: Int32) { self.descriptor = descriptor }
+    deinit { release() }
+
+    static func acquire(root: URL) throws -> GusttyExtensionInstallationLease? {
+        let path = root.appendingPathComponent(".extension-install.lock").path
+        let descriptor = open(path, O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard descriptor >= 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+        var keep = false
+        defer { if !keep { close(descriptor) } }
+        var info = stat()
+        guard fstat(descriptor, &info) == 0, info.st_uid == geteuid(),
+              info.st_mode & S_IFMT == S_IFREG, info.st_mode & 0o022 == 0 else {
+            throw GusttyNativeExtensionError(code: "extension_install_required", message: "Invalid extension installation lock")
+        }
+        guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
+            if errno == EWOULDBLOCK { return nil }
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+        }
+        keep = true
+        return .init(descriptor)
+    }
+
+    func release() {
+        mutex.lock()
+        defer { mutex.unlock() }
+        if descriptor >= 0 { close(descriptor); descriptor = -1 }
     }
 }
