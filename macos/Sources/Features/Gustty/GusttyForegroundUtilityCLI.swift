@@ -81,11 +81,27 @@ enum GusttyForegroundUtilityCLI {
                 }
                 if !session.isActive { return 0 }
                 Thread.sleep(forTimeInterval: 0.2)
-                response = try GusttyControlSocket.request(
-                    .init(command: "utility.status", terminalID: terminal, utilityToken: token), path: path)
+                response = try pollStatus {
+                    try GusttyControlSocket.request(
+                        .init(command: "utility.status", terminalID: terminal, utilityToken: token), path: path)
+                }
             }
         } catch {
             return fail(String(describing: error), status: 3)
+        }
+    }
+
+    /// Retry only the read-only status request, never opening a second session.
+    /// Three bounded socket attempts tolerate short stalls without waiting forever.
+    static func pollStatus(pause: () -> Void = { Thread.sleep(forTimeInterval: 0.2) },
+                           request: () throws -> GusttyControlResponse) throws -> GusttyControlResponse {
+        var failures = 0
+        while true {
+            do { return try request() } catch {
+                failures += 1
+                if failures == 3 { throw error }
+                pause()
+            }
         }
     }
 

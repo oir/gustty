@@ -70,7 +70,7 @@ final class GusttyForegroundUtilitySession: ObservableObject {
 }
 
 /// Owns foreground utility runs, while the existing terminal owns its shell,
-/// surface, split membership and restoration. Process exit removes only the UI.
+/// surface, split membership and restoration. Unsaved views survive client exit.
 @MainActor
 final class GusttyForegroundUtilityStore {
     static let shared = GusttyForegroundUtilityStore(terminals: .shared, panes: .shared, resolve: { id in
@@ -210,7 +210,7 @@ final class GusttyForegroundUtilityStore {
         let run = Run(session: session, process: process, handle: handle)
         runs[terminal] = run
         panes.registerForeground(handle)
-        run.monitor?.setEventHandler { [weak self] in self?.dismiss(terminal: terminal, token: token, restoreFocus: false) }
+        run.monitor?.setEventHandler { [weak self] in self?.clientDidExit(terminal: terminal, token: token) }
         run.monitor?.resume()
         if let native = session.pane as? GusttyNativeExtensionPane {
             native.backToTerminal = backToTerminal
@@ -228,6 +228,15 @@ final class GusttyForegroundUtilityStore {
         return .failure("extension_load_failed", error.localizedDescription)
     }
 
+    func clientDidExit(terminal: UUID, token: UUID) {
+        guard let run = runs[terminal], run.session.id == token else { return }
+        run.monitor?.cancel()
+        // The shell can outlive its CLI waiter. Keep drafts mounted, just like
+        // restored extensions, until the user saves or explicitly dismisses them.
+        if terminals.isAlive(terminal), run.session.hasUnsavedChanges { return }
+        dismiss(terminal: terminal, token: token, restoreFocus: false)
+    }
+
     func dismiss(terminal: UUID, token: UUID, restoreFocus: Bool) {
         guard let run = runs[terminal], run.session.id == token else { return }
         runs.removeValue(forKey: terminal)
@@ -238,7 +247,7 @@ final class GusttyForegroundUtilityStore {
         terminals.invalidateRestoration(terminal)
     }
 
-    /// User dismissal may be cancelled. Forced terminal/CLI exit calls dismiss
+    /// User dismissal may be cancelled. Forced terminal exit calls dismiss
     /// directly; a late confirmation must never close a replacement session.
     func requestDismiss(terminal: UUID, token: UUID) {
         guard let run = runs[terminal], run.session.id == token, !pendingDismissals.contains(token) else { return }

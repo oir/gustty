@@ -4,6 +4,35 @@ import Testing
 
 @MainActor
 struct GusttyForegroundUtilityTests {
+    @Test func statusPollingRecoversFromTransientFailuresWithoutReopening() throws {
+        let terminal = UUID(), token = UUID()
+        for active in [true, false] {
+            var attempts = 0, pauses = 0
+            let response = try GusttyForegroundUtilityCLI.pollStatus(pause: { pauses += 1 }, request: {
+                attempts += 1
+                if attempts < 3 { throw GusttyControlSocket.SocketError(message: "Connection dropped") }
+                return .init(ok: true, utilitySession: .init(id: token, terminalID: terminal, kind: .tasks, isActive: active))
+            })
+            #expect(response.utilitySession?.isActive == active && response.utilitySession?.id == token)
+            #expect(attempts == 3 && pauses == 2)
+        }
+    }
+
+    @Test func statusPollingStopsAfterPersistentFailureAndDoesNotRetryServerRejections() throws {
+        var attempts = 0, pauses = 0
+        #expect(throws: GusttyControlSocket.SocketError.self) {
+            try GusttyForegroundUtilityCLI.pollStatus(pause: { pauses += 1 }, request: {
+                attempts += 1
+                throw GusttyControlSocket.SocketError(message: "Server unavailable")
+            })
+        }
+        #expect(attempts == 3 && pauses == 2)
+        let response = try GusttyForegroundUtilityCLI.pollStatus(pause: { Issue.record("Do not retry a server rejection") }, request: {
+            .failure("invalid_request", "Invalid session")
+        })
+        #expect(response.error?.code == "invalid_request")
+    }
+
     @Test func inspectionReturnsDiagnosticsWithoutRequiringATerminal() throws {
         let terminals = GusttyTerminalRegistry()
         let metadata = GusttyExtensionBundle(name: "fixture", identifier: "example.fixture", fingerprint: "loaded")

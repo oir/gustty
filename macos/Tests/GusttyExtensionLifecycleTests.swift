@@ -4,6 +4,49 @@ import Testing
 
 @MainActor
 struct GusttyExtensionLifecycleTests {
+    @Test func clientExitKeepsUnsavedExtensionUntilTheUserConfirmsDismissal() async throws {
+        let fixture = try Fixture()
+        let pane = try fixture.open(0), terminal = fixture.terminals[0]
+        let session = try #require(fixture.hosts[0].gusttyForegroundUtility)
+        let draft = #"{"draft":"Keep this after a lost status poll"}"#
+        #expect(fixture.store.execute(.invoke(pane: terminal.id, json: draft)).ok)
+        fixture.instance.dirtyViews.insert(ObjectIdentifier(fixture.instance.views[0]))
+        fixture.store.clientDidExit(terminal: terminal.id, token: session.id)
+        #expect(fixture.hosts[0].gusttyForegroundUtility === session && fixture.store.hasUnsavedChanges)
+        #expect(!pane.isClosed && fixture.instance.closedViews.isEmpty && fixture.hosts[0].confirmations == 0)
+        #expect(pane.restorationState?.state == Data(draft.utf8))
+        #expect(fixture.store.execute(.status(terminal: terminal.id, token: session.id)).utilitySession?.isActive == true)
+        session.backToTerminal?()
+        try await fixture.waitForPrompt()
+        fixture.hosts[0].answer(false)
+        try await Task.sleep(for: .milliseconds(20))
+        #expect(fixture.hosts[0].gusttyForegroundUtility === session && !pane.isClosed)
+        session.backToTerminal?()
+        try await fixture.waitForPrompt()
+        fixture.hosts[0].answer(true)
+        for _ in 0..<100 where !pane.isClosed { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(pane.isClosed && fixture.instance.closedViews.count == 1 && fixture.hosts[0].restoredFocus)
+        #expect(fixture.registry.isAlive(terminal.id))
+        let replacement = try fixture.open(0)
+        fixture.store.clientDidExit(terminal: terminal.id, token: session.id)
+        #expect(!replacement.isClosed && fixture.hosts[0].gusttyForegroundUtility?.pane === replacement)
+    }
+
+    @Test func clientExitClosesCleanExtensionsAndTerminalRemovalStillClosesDirtyOnes() async throws {
+        let fixture = try Fixture()
+        let dirty = try fixture.open(0), clean = try fixture.open(1)
+        fixture.instance.dirtyViews.insert(ObjectIdentifier(fixture.instance.views[0]))
+        for index in 0...1 {
+            let session = try #require(fixture.hosts[index].gusttyForegroundUtility)
+            fixture.store.clientDidExit(terminal: fixture.terminals[index].id, token: session.id)
+        }
+        #expect(!dirty.isClosed && clean.isClosed && fixture.instance.closedViews.count == 1)
+        let terminal = fixture.terminals[0]
+        fixture.registry.remove(terminal.id, ownerID: terminal.ownerID)
+        for _ in 0..<100 where !dirty.isClosed { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(dirty.isClosed && fixture.instance.closedViews.count == 2)
+    }
+
     @Test func terminalContextIsCapturedBeforeFreshAndRestoredViewsAreCreated() async throws {
         let fixture = try Fixture()
         fixture.hosts[0].gusttyWorkingDirectory = "/tmp/first repo"

@@ -382,15 +382,18 @@ errors. If you omit this method, Gustty treats the view as having no unsaved
 changes.
 
 `viewWillClose(_:)` runs once when a view's session ends. This includes normal
-quit, removal of its terminal and exit of its waiting CLI process. Cancel that
-view's tasks, timers and observers here. Cancelling a close, switching focus or
+quit, removal of its terminal and exit of its waiting CLI process when the view
+has no unsaved changes. Cancel that view's tasks, timers and observers here.
+Cancelling a close, switching focus or
 moving a pane or tab doesn't call it. Keep restoration state available: AppKit
 may still ask for a final snapshot during quit. After cleanup, callbacks to the
 host through that context do nothing, and the host stops sending commands,
 actions and theme changes to the view.
 
-The extension can't prevent teardown when its terminal or waiting CLI process
-exits. A crash or force-quit may skip cleanup and the final snapshot, so save
+If the waiting CLI process exits while a view has unsaved changes, Gustty keeps
+the view open. Back to Terminal still offers to cancel or discard changes.
+The extension can't prevent teardown when its terminal exits.
+A crash or force-quit may skip cleanup and the final snapshot, so save
 durable data in the extension's own storage. Native bundles stay loaded until
 the app exits.
 

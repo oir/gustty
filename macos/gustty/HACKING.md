@@ -321,7 +321,9 @@ SDK version 3 rejects incompatible manifests before code loading and uses
 `handleCommand(_:in:)` to pass the exact pane view. Optional
 `hasUnsavedChanges(in:)` participates in native close and quit confirmation as
 well as Back to Terminal. Cancellation preserves the session; accepted dismissal
-and forced terminal/client exit deliver `viewWillClose(_:)` once. Quit delivers
+and forced terminal exit deliver `viewWillClose(_:)` once. If the waiting CLI
+exits, clean utilities close; extensions with unsaved changes stay mounted and
+retain their normal Back to Terminal confirmation. Quit delivers
 cleanup without removing views or invalidating their final restoration snapshots.
 Moving a terminal does not end its extension session. See
 [unsaved changes and cleanup](extensions/README.md#unsaved-changes-and-cleanup).
@@ -344,10 +346,11 @@ and are not retried in the same process. The catalog includes keybinding action
 selectors and belongs to the loaded version. This adds no SDK requirements.
 
 The foreground client sends short `utility.open-*`/`utility.status` requests,
-polling at 200 ms while active. It never holds one of the socket server's eight
-client slots for the utility's lifetime. A unique token protects a newer run
-from stale status/exit callbacks; command exit and terminal removal release the
-native UI. All of this stays in the macOS application, using the existing
+polling at 200 ms while active. A failed status request gets up to three socket
+attempts, with 200 ms between attempts; open requests are never retried.
+It never holds one of the socket server's eight client slots for the utility's
+lifetime. A unique token protects a newer run from stale status/exit callbacks.
+Terminal removal releases the native UI. All of this stays in the macOS application, using the existing
 libghostty surface unchanged.
 
 Background tabs use the native insertion path without selecting the new window,
