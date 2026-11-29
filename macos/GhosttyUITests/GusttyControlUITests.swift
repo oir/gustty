@@ -135,7 +135,7 @@ final class GusttyControlUITests: GhosttyCustomConfigCase {
 
         let divider = window.buttons["Horizontal split divider"]
         let handle = divider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        handle.press(forDuration: 0.2, thenDragTo: handle.withOffset(CGVector(dx: -50, dy: 0)))
+        handle.click(forDuration: 0.2, thenDragTo: handle.withOffset(CGVector(dx: -50, dy: 0)))
         let resized = try gusttyLayout(binary, socket, tabID: tabID)
         XCTAssertLessThan(try XCTUnwrap((resized["root"] as? [String: Any])?["ratio"] as? Double), 0.48)
         _ = try cli(binary, socket, ["focus", beta])

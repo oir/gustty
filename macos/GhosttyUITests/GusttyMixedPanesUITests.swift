@@ -87,7 +87,7 @@ final class GusttyMixedPanesUITests: GhosttyCustomConfigCase {
         let divider = window.buttons["Horizontal split divider"]
         XCTAssertTrue(divider.waitForExistence(timeout: 5))
         let handle = divider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        handle.press(forDuration: 0.2, thenDragTo: handle.withOffset(CGVector(dx: -80, dy: 0)))
+        handle.click(forDuration: 0.2, thenDragTo: handle.withOffset(CGVector(dx: -80, dy: 0)))
         let resized = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in text.frame.width < before - 30 }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [resized], timeout: 5), .completed,
                        "Mixed divider did not resize: terminal width before \(before), after \(text.frame.width)")

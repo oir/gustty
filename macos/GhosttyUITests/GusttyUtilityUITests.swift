@@ -80,11 +80,11 @@ final class GusttyUtilityUITests: GhosttyCustomConfigCase {
         // the top because a bottom-aligned window can trigger the hidden Dock.
         let rightEdge = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
             .withOffset(CGVector(dx: -1, dy: 0))
-        rightEdge.press(forDuration: 0.2, thenDragTo: rightEdge.withOffset(CGVector(dx: -100, dy: 0)))
+        rightEdge.click(forDuration: 0.2, thenDragTo: rightEdge.withOffset(CGVector(dx: -100, dy: 0)))
         let afterWidthDrag = window.frame
         let topEdge = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
             .withOffset(CGVector(dx: 0, dy: 1))
-        topEdge.press(forDuration: 0.2, thenDragTo: topEdge.withOffset(CGVector(dx: 0, dy: 60)))
+        topEdge.click(forDuration: 0.2, thenDragTo: topEdge.withOffset(CGVector(dx: 0, dy: 60)))
         let resized = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             window.frame.width < before.width - 40 && window.frame.height < before.height - 20
         }, object: nil)
