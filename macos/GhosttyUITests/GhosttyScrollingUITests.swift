@@ -20,15 +20,16 @@ final class GhosttyScrollingUITests: GhosttyCustomConfigCase {
         try FileManager.default.createDirectory(at: runtime, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: runtime) }
         let fixture = runtime.appendingPathComponent("terminal.sh")
+        // Keep markers within one word so Vision cannot split repeated text into columns.
         try #"""
         set -eu
-        printf '\033[2J\033[HSCROLL START\n'
+        printf '\033[2J\033[HSCROLLSTART\n'
         row=1
         while [ "$row" -le 200 ]; do
-            printf 'SCROLL ROW %04d\n' "$row"
+            printf 'SCROLLROW%04d\n' "$row"
             row=$((row + 1))
         done
-        printf 'SCROLL END\n'
+        printf 'SCROLLEND\n'
         while IFS= read -r line; do
             printf 'ECHO: %s\n' "$line"
         done
@@ -59,17 +60,17 @@ final class GhosttyScrollingUITests: GhosttyCustomConfigCase {
         XCTAssertTrue(window.waitForExistence(timeout: 15))
         let terminal = window.textViews.firstMatch
         XCTAssertTrue(terminal.waitForExistence(timeout: 10))
-        try captureVisible(window, named: "scroll-01-bottom") { $0.contains("SCROLL END") }
+        try captureVisible(window, named: "scroll-01-bottom") { $0.contains("SCROLLEND") }
 
         terminal.hover()
         terminal.scroll(byDeltaX: 0, deltaY: 400)
         try captureVisible(window, named: "scroll-02-wheel") {
-            $0.contains("SCROLL ROW") && !$0.contains("SCROLL END")
+            $0.contains("SCROLLROW") && !$0.contains("SCROLLEND")
         }
         app.typeKey("u", modifierFlags: [.control, .shift])
-        try captureVisible(window, named: "scroll-03-top") { $0.contains("SCROLL START") }
+        try captureVisible(window, named: "scroll-03-top") { $0.contains("SCROLLSTART") }
         app.typeKey("j", modifierFlags: [.control, .shift])
-        try captureVisible(window, named: "scroll-04-bottom-again") { $0.contains("SCROLL END") }
+        try captureVisible(window, named: "scroll-04-bottom-again") { $0.contains("SCROLLEND") }
         app.typeText("input-after-scrolling\n")
         let echo = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "value CONTAINS %@", "ECHO: input-after-scrolling"), object: terminal)
