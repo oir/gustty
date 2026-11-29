@@ -62,6 +62,17 @@ struct GusttyAgentNotificationTests {
         func add() async throws -> UUID {
             try #require(await store.execute(.register(.init(terminalID: terminal.id, name: "Codex", launch: .fixture))).agent?.id)
         }
+        func addProvider(_ provider: GusttyAgentResume.Provider) async throws -> UUID {
+            let registration = GusttyControlCommand.Agent.Registration(terminalID: terminal.id, name: provider.rawValue,
+                launch: .provider(provider, process: getpid(), resume: nil))
+            return try #require(await store.execute(.register(registration)).agent?.id)
+        }
+        func hook(_ id: UUID, provider: GusttyAgentResume.Provider, name: String, turn: String = "turn") async -> GusttyControlResponse {
+            if provider == .codex {
+                return await store.execute(.codexEvent(id, .init(name: name, sessionID: "session", turnID: turn, emittedAt: clock)))
+            }
+            return await store.execute(.claudeEvent(id, .init(name: name, sessionID: "session", promptID: turn, emittedAt: clock)))
+        }
         func report(_ id: UUID, _ status: GusttyAgentStatus) async {
             _ = await store.execute(.report(id, status))
         }
@@ -252,18 +263,73 @@ struct GusttyAgentNotificationTests {
         }
     }
 
-    @Test func onlyLiveTrackedTerminalsReplaceIndependentOSCNotifications() async throws {
+    @Test func fixturesNeverSuppressIndependentTerminalNotifications() async throws {
         let f = Fixture(), other = Terminal()
         f.registry.register(other)
         #expect(!f.store.handlesNotifications(for: f.terminal.id))
         let agent = try await f.add()
+        await f.report(agent, .working)
+        #expect(!f.store.handlesNotifications(for: f.terminal.id))
         f.store.configureNotifications(.init(needsInput: .off, done: .off))
-        #expect(f.store.handlesNotifications(for: f.terminal.id))
+        #expect(!f.store.handlesNotifications(for: f.terminal.id))
         #expect(!f.store.handlesNotifications(for: other.id))
+    }
+
+    @Test(arguments: [GusttyAgentResume.Provider.codex, .claude])
+    func providerNotificationsPassThroughUntilHooksSupplyAKnownState(provider: GusttyAgentResume.Provider) async throws {
+        let f = Fixture(), agent = try await f.addProvider(provider)
+        #expect(!f.store.handlesNotifications(for: f.terminal.id), "Registration alone must not swallow provider alerts")
+        #expect(await f.hook(agent, provider: provider, name: "Stop").ok == false)
+        #expect(!f.store.handlesNotifications(for: f.terminal.id), "Rejected hooks do not establish notification ownership")
+        #expect(await f.hook(agent, provider: provider, name: "SessionStart").ok)
+        #expect(!f.store.handlesNotifications(for: f.terminal.id), "A startup hook alone does not report activity")
+        f.clock += 1
+        #expect(await f.hook(agent, provider: provider, name: "UserPromptSubmit").ok)
+        #expect(f.store.handlesNotifications(for: f.terminal.id))
+        f.clock += 1
+        #expect(await f.hook(agent, provider: provider, name: "Stop").ok)
+        #expect(f.store.handlesNotifications(for: f.terminal.id), "A hook-driven Done alert must not be duplicated")
         f.terminal.isAlive = false
         #expect(!f.store.handlesNotifications(for: f.terminal.id))
         f.terminal.isAlive = true
+        f.clock += 1
+        #expect(await f.hook(agent, provider: provider, name: "SessionEnd").ok)
+        #expect(!f.store.handlesNotifications(for: f.terminal.id))
         _ = await f.store.execute(.remove(agent))
+        #expect(!f.store.handlesNotifications(for: f.terminal.id))
+    }
+
+    @Test(arguments: [GusttyAgentResume.Provider.codex, .claude])
+    func staleHooksReleaseNotificationOwnershipAndNewActivityReclaimsIt(provider: GusttyAgentResume.Provider) async throws {
+        let f = Fixture(), agent = try await f.addProvider(provider)
+        #expect(await f.hook(agent, provider: provider, name: "UserPromptSubmit").ok)
+        f.clock += 1
+        #expect(await f.hook(agent, provider: provider, name: "PermissionRequest").ok)
+        #expect(f.store.handlesNotifications(for: f.terminal.id))
+        f.clock += 300
+        #expect(!f.store.handlesNotifications(for: f.terminal.id), "Expiry must work before the timer refreshes the sidebar")
+        f.store.refreshReports()
+        #expect(f.store.agents.first?.status == .unknown && !f.store.handlesNotifications(for: f.terminal.id))
+        #expect(await f.hook(agent, provider: provider, name: "Stop", turn: "unrelated").ok == false)
+        #expect(!f.store.handlesNotifications(for: f.terminal.id))
+        #expect(await f.hook(agent, provider: provider, name: "UserPromptSubmit", turn: "next").ok)
+        #expect(f.store.handlesNotifications(for: f.terminal.id))
+    }
+
+    @Test(arguments: [GusttyAgentResume.Provider.codex, .claude])
+    func terminalFallbackCannotBypassEitherDisabledAgentNotification(provider: GusttyAgentResume.Provider) async throws {
+        let f = Fixture(), agent = try await f.addProvider(provider)
+        for settings in [GusttyAgentNotificationSettings(needsInput: .off), .init(done: .off), .init(needsInput: .off, done: .off)] {
+            f.store.configureNotifications(settings)
+            #expect(f.store.handlesNotifications(for: f.terminal.id), "Unclassified OSC alerts must honor explicit opt-outs")
+        }
+        f.store.configureNotifications(.init())
+        #expect(!f.store.handlesNotifications(for: f.terminal.id))
+        #expect(await f.hook(agent, provider: provider, name: "UserPromptSubmit").ok)
+        f.clock += 300
+        f.store.configureNotifications(.init(done: .off))
+        #expect(f.store.handlesNotifications(for: f.terminal.id), "Expiry must not bypass a disabled event policy")
+        f.store.configureNotifications(.init())
         #expect(!f.store.handlesNotifications(for: f.terminal.id))
     }
 

@@ -387,8 +387,12 @@ alerts show the session name and folder.
 toast lasts eight seconds. With `persistent`, it stays until you visit the agent,
 dismiss it, its status changes, or it exits. Set either policy to `off` to
 suppress that event's in-app and native notifications while keeping its sidebar
-indicators. Tracked agent terminals follow these policies without also sending
-independent OSC notifications. Untracked terminals keep Ghostty's behavior.
+indicators. While hooks report a known agent state, Gustty suppresses duplicate
+terminal notifications. If hooks are missing or their state becomes unknown or
+stale, the provider's terminal notifications can pass through. This fallback
+requires both agent notification policies to be enabled: terminal alerts don't
+identify which event they describe, so they cannot honor separate opt-outs.
+Untracked terminals and simulated agent rows keep Ghostty's terminal notification behavior.
 Native notification timing follows macOS settings; `temporary` and `persistent`
 don't override the system notification style.
 

@@ -254,9 +254,13 @@ metadata: no alert text or badge. Its delegate returns only `.sound`, keeping
 the toast as the sole visible notification. Toast dismissal/expiry cancels an
 undelivered cue. Sound permission upgrades serialize after an existing alert-only
 request; further events share the combined authorization task.
-The application wrapper suppresses OSC desktop notifications from live tracked
-terminals, avoiding a second alert path that could bypass off policies. Untracked
-terminals and Ghostty's command-finish notifications keep their existing behavior.
+The application wrapper suppresses OSC desktop notifications while a real agent
+has accepted hooks and a known state, evaluating expiry before each delivery.
+Missing, unknown or expired hook state allows the provider's terminal alerts
+through. If either agent notification policy is off, OSC alerts remain suppressed
+for that run because they carry no event category and could bypass the opt-out.
+Fixture rows never suppress OSC alerts. Untracked terminals and Ghostty's
+command-finish notifications keep their existing behavior.
 
 The native client requests alert permission, adding sound permission only for
 events configured to use sound. Native alerts send session title, folder

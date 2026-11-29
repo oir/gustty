@@ -200,10 +200,17 @@ final class GusttyAgentStore: ObservableObject {
         GusttyAgentGrouping.sections(agents(in: windowID), sort: sort, arrivalOrder: groupArrivalOrder)
     }
 
-    /// Tracked agents use hook-driven alerts, so their OSC notifications must
-    /// not bypass event policies or duplicate an existing agent notification.
+    /// Replace OSC alerts only while hooks supply a known state. OSC carries no
+    /// event category, so an explicit opt-out must still suppress that fallback.
     func handlesNotifications(for terminalID: UUID) -> Bool {
-        terminals.isAlive(terminalID) && agents.contains { $0.terminalID == terminalID }
+        guard terminals.isAlive(terminalID), let agent = agents.first(where: { $0.terminalID == terminalID }),
+              let run = runs[agent.id] else { return false }
+        if notificationSettings.needsInput == .off || notificationSettings.done == .off { return true }
+        guard run.lastHookReceivedAt != nil else { return false }
+        // Evaluate expiry at delivery time, even before the periodic refresh.
+        var state = run.state
+        state.expire(now: now())
+        return state.status != .unknown
     }
 
     func presentation(for agent: GusttyAgentInfo) -> GusttyAgentPresentation {
