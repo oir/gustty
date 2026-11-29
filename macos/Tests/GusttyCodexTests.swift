@@ -5,6 +5,56 @@ import XCTest
 @testable import Ghostty
 
 struct GusttyCodexTests {
+    @Test func parallelToolReportsDoNotHideDelayedQuestionsOrPermissions() {
+        var state = GusttyCodexState()
+        _ = state.apply(event("UserPromptSubmit", at: 100), now: 100)
+        _ = state.apply(event("PreToolUse", at: 104, tool: "shell", toolID: "other"), now: 104)
+        #expect(state.apply(event("PreToolUse", at: 102, tool: "request_user_input", toolID: "question"), now: 104) == true)
+        #expect(state.status == .blocked && state.lastEvent == 104)
+        #expect(state.apply(event("PreToolUse", at: 102, tool: "request_user_input", toolID: "question"), now: 104) == false)
+        #expect(state.apply(event("PermissionRequest", at: 103), now: 104) == true)
+        _ = state.apply(event("PostToolUse", at: 105, toolID: "question"), now: 105)
+        #expect(state.status == .blocked, "Completing the question does not answer the independent permission request")
+        _ = state.apply(event("PreModelRequest", at: 106), now: 106)
+        #expect(state.status == .working)
+        _ = state.apply(event("Stop", at: 108), now: 108)
+        #expect(state.apply(event("PreToolUse", at: 107, tool: "request_user_input", toolID: "late"), now: 108) == false)
+        #expect(state.status == .done)
+    }
+
+    @Test func resolutionsSupersedeEarlierToolAndPermissionReportsWithoutClearingNewerWaits() {
+        var state = GusttyCodexState()
+        _ = state.apply(event("UserPromptSubmit", at: 100), now: 100)
+        _ = state.apply(event("PostToolUse", at: 103, toolID: "question"), now: 103)
+        #expect(state.apply(event("PreToolUse", at: 102, tool: "request_user_input", toolID: "question"), now: 103) == false)
+        _ = state.apply(event("PreModelRequest", at: 105), now: 105)
+        #expect(state.apply(event("PermissionRequest", at: 104), now: 105) == false)
+        #expect(state.status == .working)
+        _ = state.apply(event("PermissionRequest", at: 107), now: 107)
+        #expect(state.apply(event("PreModelRequest", at: 106), now: 107) == false)
+        #expect(state.status == .blocked)
+        _ = state.apply(event("PreToolUse", at: 110, tool: "shell", toolID: "parallel"), now: 110)
+        #expect(state.apply(event("PreModelRequest", at: 109), now: 110) == true)
+        #expect(state.status == .working && state.lastEvent == 110)
+        _ = state.apply(event("UserPromptSubmit", at: 111), now: 111)
+        #expect(state.apply(event("PermissionRequest", at: 110.5), now: 111) == false)
+    }
+
+    @Test func delayedAsyncQuestionSurvivesStopButCannotReviveAnAnsweredOrInterruptedTurn() {
+        var state = GusttyCodexState()
+        _ = state.apply(event("UserPromptSubmit", at: 100), now: 100)
+        _ = state.apply(event("Stop", at: 105), now: 105)
+        #expect(state.apply(event("PostToolUse", at: 104, tool: "request_user_input_async", toolID: "question"), now: 105) == true)
+        #expect(state.status == .blocked && state.lastEvent == 105)
+        #expect(state.apply(event("PreToolUse", at: 103, tool: "request_user_input_async", toolID: "question"), now: 105) == false)
+        _ = state.apply(event("UserPromptSubmit", at: 106), now: 106)
+        #expect(state.apply(event("PreToolUse", at: 105.5, tool: "request_user_input_async", toolID: "question"), now: 106) == false)
+        #expect(state.status == .working)
+        _ = state.apply(event("Interrupt", at: 109), now: 109)
+        #expect(state.apply(event("PreToolUse", at: 108, tool: "request_user_input_async", toolID: "next"), now: 109) == false)
+        #expect(state.status == .unknown)
+    }
+
     private func event(_ name: String, at time: Double, turn: String = "turn-1", tool: String? = nil,
                        toolID: String? = nil) -> GusttyCodexEvent {
         .init(name: name, sessionID: "session-1", turnID: turn, toolName: tool, toolID: toolID, emittedAt: time)

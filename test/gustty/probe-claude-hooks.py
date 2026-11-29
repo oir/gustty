@@ -50,7 +50,7 @@ def compile_reducer(run):
     sources = run / "sources"
     sources.mkdir()
     copied = []
-    for filename in ("GusttyClaudeState.swift", "GusttyAgentResume.swift"):
+    for filename in ("GusttyClaudeState.swift", "GusttyHookOrder.swift", "GusttyAgentResume.swift"):
         target = sources / filename
         shutil.copyfile(REPO / "macos/Sources/Features/Gustty" / filename, target)
         copied.append(target)

@@ -5,6 +5,46 @@ import XCTest
 @testable import Ghostty
 
 struct GusttyClaudeTests {
+    @Test func parallelToolReportsDoNotHideDelayedQuestionsOrPermissions() {
+        var state = GusttyClaudeState()
+        _ = state.apply(event("UserPromptSubmit", at: 100), now: 100)
+        _ = state.apply(event("PreToolUse", at: 104, tool: "Bash", toolID: "other"), now: 104)
+        #expect(state.apply(event("PreToolUse", at: 102, tool: "AskUserQuestion", toolID: "question"), now: 104) == true)
+        #expect(state.status == .blocked && state.lastEvent == 104)
+        #expect(state.apply(event("PreToolUse", at: 102, tool: "AskUserQuestion", toolID: "question"), now: 104) == false)
+        #expect(state.apply(event("PermissionRequest", at: 103), now: 104) == true)
+        _ = state.apply(event("PostToolUse", at: 105, toolID: "question"), now: 105)
+        #expect(state.status == .blocked)
+        _ = state.apply(event("PostToolBatch", at: 106), now: 106)
+        #expect(state.status == .working)
+        _ = state.apply(event("Stop", at: 108), now: 108)
+        #expect(state.apply(event("PreToolUse", at: 107, tool: "AskUserQuestion", toolID: "late"), now: 108) == false)
+        #expect(state.status == .done)
+        #expect(state.apply(event("PreToolUse", at: 109, tool: "Bash", toolID: "continuation"), now: 109) == true)
+        #expect(state.status == .working)
+    }
+
+    @Test func batchBoundariesResolveOnlyEarlierWaitsRegardlessOfArrivalOrder() {
+        var state = GusttyClaudeState()
+        _ = state.apply(event("UserPromptSubmit", at: 100), now: 100)
+        _ = state.apply(event("PostToolUse", at: 103, toolID: "question"), now: 103)
+        #expect(state.apply(event("PreToolUse", at: 102, tool: "AskUserQuestion", toolID: "question"), now: 103) == false)
+        _ = state.apply(event("PostToolBatch", at: 105), now: 105)
+        #expect(state.apply(event("PermissionRequest", at: 104), now: 105) == false)
+        #expect(state.apply(event("PreToolUse", at: 104, tool: "AskUserQuestion", toolID: "old"), now: 105) == false)
+        #expect(state.status == .working)
+        _ = state.apply(event("PreToolUse", at: 107, tool: "AskUserQuestion", toolID: "next"), now: 107)
+        #expect(state.apply(event("PostToolBatch", at: 106), now: 107) == true)
+        #expect(state.status == .blocked, "An older batch completion cannot answer a newer question")
+        _ = state.apply(event("PermissionRequest", at: 109), now: 109)
+        #expect(state.apply(event("PostToolBatch", at: 108), now: 109) == true)
+        #expect(state.status == .blocked, "The newer permission request remains pending")
+        _ = state.apply(event("PostToolBatch", at: 110), now: 110)
+        #expect(state.status == .working)
+        _ = state.apply(event("UserPromptSubmit", at: 111, prompt: "next-prompt"), now: 111)
+        #expect(state.apply(event("PermissionRequest", at: 110.5, prompt: "next-prompt"), now: 111) == false)
+    }
+
     private func event(_ name: String, at time: Double, prompt: String = "prompt-1", tool: String? = nil,
                        toolID: String? = nil) -> GusttyClaudeEvent {
         .init(name: name, sessionID: "session-1", promptID: prompt, toolName: tool, toolID: toolID, emittedAt: time)

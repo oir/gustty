@@ -50,6 +50,8 @@ struct GusttyCodexState: GusttyAgentState {
     private var asyncInputPending = false
     private var permissionPending = false
     private var restored = false
+    private var order = GusttyHookOrder()
+    private var asyncInputEventAt: TimeInterval = 0
 
     init(resuming session: GusttyAgentResume? = nil) {
         guard let session else { return }
@@ -59,8 +61,9 @@ struct GusttyCodexState: GusttyAgentState {
     }
 
     mutating func apply(_ event: GusttyCodexEvent, now: TimeInterval) -> Bool {
+        let independent = ["PreToolUse", "PostToolUse", "PermissionRequest", "PreModelRequest"].contains(event.name)
         guard GusttyCodexEvent.names.contains(event.name), GusttyCodexEvent.validID(event.sessionID),
-              event.emittedAt.isFinite, event.emittedAt > lastEvent,
+              event.emittedAt.isFinite, independent || event.emittedAt > lastEvent,
               now - event.emittedAt < 30, event.emittedAt - now < 5 else { return false }
         if event.name != "SessionStart" && event.name != "SessionEnd" {
             guard let turn = event.turnID, GusttyCodexEvent.validID(turn) else { return false }
@@ -86,6 +89,8 @@ struct GusttyCodexState: GusttyAgentState {
             if event.name == "UserPromptSubmit" {
                 // A continuation can legitimately reuse a turn identifier.
                 turnID = turn
+                order = GusttyHookOrder(turnStartedAt: event.emittedAt)
+                asyncInputEventAt = 0
                 turnEnded = false
                 waitingTools.removeAll()
                 asyncInputPending = false
@@ -93,21 +98,40 @@ struct GusttyCodexState: GusttyAgentState {
                 status = .working
                 detail = nil
             } else {
-                guard turnID == turn, !turnEnded else { return false }
+                let asyncQuestion = ["PreToolUse", "PostToolUse"].contains(event.name)
+                    && event.toolName == "request_user_input_async"
+                guard turnID == turn, event.emittedAt > order.turnStartedAt,
+                      !turnEnded || (asyncQuestion && (status == .done || asyncInputPending && status == .blocked)) else { return false }
                 switch event.name {
                 case "PermissionRequest":
                     // Codex's approval event has no tool-call ID. Keep it blocked
                     // until the next model request, after the tool batch settles.
+                    guard order.acceptPermission(at: event.emittedAt) else { return false }
                     permissionPending = true
                 case "PreToolUse":
-                    if event.toolName == "request_user_input", let id = event.toolID { waitingTools.insert(id) }
-                    if event.toolName == "request_user_input_async" { asyncInputPending = true }
+                    if asyncQuestion {
+                        guard event.emittedAt > asyncInputEventAt else { return false }
+                        asyncInputEventAt = event.emittedAt
+                        asyncInputPending = true
+                    } else if let id = event.toolID {
+                        guard order.acceptTool(id, at: event.emittedAt, now: now) else { return false }
+                        if event.toolName == "request_user_input" { waitingTools.insert(id) }
+                    } else if event.emittedAt <= lastEvent { return false }
                 case "PostToolUse":
                     // An async question returns an acknowledgment immediately.
                     // Its reply (or a superseding instruction) arrives through
                     // UserPromptSubmit, even when it resumes the same turn.
-                    if let id = event.toolID { waitingTools.remove(id) }
-                case "PreModelRequest": permissionPending = false
+                    if asyncQuestion {
+                        guard event.emittedAt > asyncInputEventAt else { return false }
+                        asyncInputEventAt = event.emittedAt
+                        asyncInputPending = true
+                    } else if let id = event.toolID {
+                        guard order.acceptTool(id, at: event.emittedAt, now: now) else { return false }
+                        waitingTools.remove(id)
+                    } else if event.emittedAt <= lastEvent { return false }
+                case "PreModelRequest":
+                    guard order.acceptPermission(at: event.emittedAt) else { return false }
+                    permissionPending = false
                 case "PostModelRequest":
                     if event.outcome == "failed" || event.outcome == "cancelled" {
                         status = .unknown
@@ -129,10 +153,14 @@ struct GusttyCodexState: GusttyAgentState {
                 if !turnEnded {
                     status = permissionPending || asyncInputPending || !waitingTools.isEmpty ? .blocked : .working
                     detail = status == .blocked ? "Needs input" : nil
+                } else if asyncQuestion {
+                    // Stop does not answer an async question whose hook was delayed.
+                    status = .blocked
+                    detail = "Needs input"
                 }
             }
         }
-        lastEvent = event.emittedAt
+        lastEvent = max(lastEvent, event.emittedAt)
         return true
     }
 

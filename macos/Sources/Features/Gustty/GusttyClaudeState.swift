@@ -45,9 +45,10 @@ struct GusttyClaudeState: GusttyAgentState {
     private(set) var lastEvent: TimeInterval = 0
     private var ended = false
     private var sessionEnded = false
-    private var waitingTools: Set<String> = []
+    private var waitingTools: [String: TimeInterval] = [:]
     private var permissionPending = false
     private var restored = false
+    private var order = GusttyHookOrder()
 
     init(resuming session: GusttyAgentResume? = nil) {
         guard let session else { return }
@@ -57,8 +58,10 @@ struct GusttyClaudeState: GusttyAgentState {
     }
 
     mutating func apply(_ event: GusttyClaudeEvent, now: TimeInterval) -> Bool {
+        let independent = ["PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "Notification", "PostToolBatch"].contains(event.name)
+            && !event.isInterrupt
         guard GusttyClaudeEvent.names.contains(event.name), GusttyClaudeEvent.validID(event.sessionID),
-              event.emittedAt.isFinite, event.emittedAt > lastEvent,
+              event.emittedAt.isFinite, independent || event.emittedAt > lastEvent,
               now - event.emittedAt < 30, event.emittedAt - now < 5 else { return false }
         if event.name == "SessionStart" {
             // /clear creates a new session within the same foreground process.
@@ -87,28 +90,34 @@ struct GusttyClaudeState: GusttyAgentState {
             if event.name == "UserPromptSubmit" {
                 guard promptID != prompt else { return false }
                 promptID = prompt
+                order = GusttyHookOrder(turnStartedAt: event.emittedAt)
                 waitingTools.removeAll()
                 permissionPending = false
                 ended = false
                 status = .working
                 detail = nil
             } else {
-                guard promptID == prompt else { return false }
+                guard promptID == prompt, event.emittedAt > order.turnStartedAt else { return false }
                 // Another Stop hook can continue the same prompt. A fresh tool
                 // start is evidence of that; late tool results are not.
-                guard !ended || event.name == "PreToolUse" else { return false }
+                guard !ended || (event.name == "PreToolUse" && event.emittedAt > lastEvent) else { return false }
                 switch event.name {
                 case "PreToolUse":
                     guard let id = event.toolID, GusttyClaudeEvent.validID(id) else { return false }
+                    guard order.acceptTool(id, at: event.emittedAt, now: now) else { return false }
                     ended = false
-                    if event.toolName == "AskUserQuestion" || event.toolName == "ExitPlanMode" { waitingTools.insert(id) }
-                case "PermissionRequest": permissionPending = true
+                    if event.toolName == "AskUserQuestion" || event.toolName == "ExitPlanMode" { waitingTools[id] = event.emittedAt }
+                case "PermissionRequest":
+                    guard order.acceptPermission(at: event.emittedAt) else { return false }
+                    permissionPending = true
                 case "Notification":
                     guard event.notificationType == "permission_prompt" else { return false }
+                    guard order.acceptPermission(at: event.emittedAt) else { return false }
                     permissionPending = true
                 case "PostToolUse", "PostToolUseFailure":
                     guard let id = event.toolID, GusttyClaudeEvent.validID(id) else { return false }
-                    waitingTools.remove(id)
+                    guard order.acceptTool(id, at: event.emittedAt, now: now) else { return false }
+                    waitingTools.removeValue(forKey: id)
                     if event.isInterrupt {
                         status = .unknown
                         detail = "Interrupted"
@@ -117,8 +126,9 @@ struct GusttyClaudeState: GusttyAgentState {
                 case "PostToolBatch":
                     // PermissionRequest has no reliable call ID. The batch
                     // boundary follows all resolutions, including denials.
-                    waitingTools.removeAll()
-                    permissionPending = false
+                    guard order.endBatch(at: event.emittedAt) else { return false }
+                    waitingTools = waitingTools.filter { $0.value > event.emittedAt }
+                    if order.acceptPermission(at: event.emittedAt) { permissionPending = false }
                 case "Stop":
                     if !permissionPending && waitingTools.isEmpty {
                         status = .done
@@ -137,7 +147,7 @@ struct GusttyClaudeState: GusttyAgentState {
                 }
             }
         }
-        lastEvent = event.emittedAt
+        lastEvent = max(lastEvent, event.emittedAt)
         return true
     }
 
