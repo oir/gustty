@@ -91,7 +91,9 @@ the inherited platforms' images. After changing any of the artwork, run
 `swift macos/gustty/branding/generate.swift`; its comments explain why the
 woodblock print needs WebKit and Icon Composer's command-line tool.
 The Dark appearance in `Gustty.icon` is set by hand, with a deeper tile and the
-moon kept cream. Left to itself, macOS turns the moon indigo on black.
+moon kept cream. Left to itself, macOS turns the moon indigo on black. The
+glass highlight is switched off for the moon and the dots, because it traces
+every gust with a bright line that looks jagged at small sizes.
 `Gustty.svg`, `Gustty-32.svg` and `Gustty-16.svg` are single pictures of the
 same icon, for 48 pixels and larger, for 24 and 32 pixels, and for 16 pixels.
 Keep them in step with the layers, and keep the 16-pixel one on its grid of 16

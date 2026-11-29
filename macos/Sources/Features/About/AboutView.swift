@@ -81,30 +81,32 @@ struct AboutView: View {
                 }
                 .textSelection(.enabled)
 
-                VStack(spacing: 2) {
+                VStack(spacing: 6) {
                     switch versionConfig {
                     case .stable(let version):
-                        PropertyRow(label: "Version", text: version)
+                        Text("Version \(version)")
                     case .tip:
-                        PropertyRow(label: "Version", text: "Tip Release")
+                        Text("Tip Release")
                     case .other(let v):
-                        PropertyRow(label: "Version", text: v)
+                        Text("Version \(v)")
                     case .none:
                         EmptyView()
                     }
-                    if let build {
-                        PropertyRow(label: "Build", text: build)
-                    }
-                    if let commit, !commit.isEmpty {
-                        #if DEBUG || GUSTTY_LOCAL_BUILD
-                        PropertyRow(label: "Commit", text: commit)
-                        #else
-                        if let url = AppInfo.repositoryURL?.appendingPathComponent("/commits/\(commit)") {
-                            PropertyRow(label: "Commit", text: commit, url: url)
+
+                    VStack(spacing: 3) {
+                        if let build {
+                            Text("Build \(Text(build).monospaced())")
                         }
-                        #endif
+                        if let commit, !commit.isEmpty {
+                            Text("Commit \(Text(commit).monospaced())")
+                        }
                     }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 }
+                .font(.callout)
+                .multilineTextAlignment(.center)
+                .textSelection(.enabled)
                 .frame(maxWidth: .infinity)
 
                 HStack(spacing: 8) {
@@ -145,45 +147,6 @@ struct AboutView: View {
         .padding(32)
         .frame(minWidth: 256)
         .background(VisualEffectBackground(material: .underWindowBackground).ignoresSafeArea())
-    }
-
-    private struct PropertyRow: View {
-        private let label: String
-        private let text: String
-        private let url: URL?
-
-        init(label: String, text: String, url: URL? = nil) {
-            self.label = label
-            self.text = text
-            self.url = url
-        }
-
-        @ViewBuilder private var textView: some View {
-            Text(text)
-                .frame(width: 125, alignment: .leading)
-                .padding(.leading, 2)
-                .tint(.secondary)
-                .opacity(0.8)
-                .monospaced()
-        }
-
-        var body: some View {
-            HStack(spacing: 4) {
-                Text(label)
-                    .frame(width: 126, alignment: .trailing)
-                    .padding(.trailing, 2)
-                if let url {
-                    Link(destination: url) {
-                        textView
-                    }
-                } else {
-                    textView
-                }
-            }
-            .font(.callout)
-            .textSelection(.enabled)
-            .frame(maxWidth: .infinity)
-        }
     }
 }
 
