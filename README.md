@@ -76,7 +76,8 @@ open -a "$PWD/macos/build/ReleaseLocal/Gustty.app"
 
 The release uses the app identity `local.gustty.release`, separate from installed
 Ghostty and `Gustty[DEBUG]`. Updates keep that identity, your saved windows and
-preferences. Automatic updates are disabled. Build logs are in
+preferences. In-app update checks are disabled. To update, get the latest source
+and rerun the build-and-install command above. Build logs are in
 `macos/build/gustty/logs/ReleaseLocal/`. If Zig fails to download dependencies
 because of a TLS error, add `--fetch-with-curl`. The helper checks downloaded
 packages against pinned Zig hashes. See the [development guide](macos/gustty/HACKING.md#local-builds)

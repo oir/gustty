@@ -9,12 +9,15 @@ import SwiftUI
 /// for managing updates with Ghostty's custom driver and delegate. It handles
 /// initialization, starting the updater, and provides the check for updates action.
 class UpdateController {
-    private(set) var updater: SPUUpdater
-    private let userDriver: UpdateDriver
-
-    var viewModel: UpdateViewModel {
-        userDriver.viewModel
+    /// Updates require a feed and signing key shipped with this app. Gustty's
+    /// local builds provide neither; saved Sparkle preferences must not enable it.
+    static let isSupported = ["SUFeedURL", "SUPublicEDKey"].allSatisfy {
+        (Bundle.main.object(forInfoDictionaryKey: $0) as? String)?.isEmpty == false
     }
+
+    let updater: SPUUpdater?
+    private let userDriver: UpdateDriver?
+    let viewModel = UpdateViewModel()
 
     /// True if we're installing an update triggered manually.
     var shouldTerminateWithoutWarning: Bool {
@@ -23,10 +26,17 @@ class UpdateController {
 
     /// Initialize a new update controller.
     init() {
+        guard Self.isSupported else {
+            updater = nil
+            userDriver = nil
+            return
+        }
+
         let hostBundle = Bundle.main
-        self.userDriver = UpdateDriver(
-            viewModel: .init(),
+        let userDriver = UpdateDriver(
+            viewModel: viewModel,
             hostBundle: hostBundle)
+        self.userDriver = userDriver
         self.updater = SPUUpdater(
             hostBundle: hostBundle,
             applicationBundle: hostBundle,
@@ -40,17 +50,18 @@ class UpdateController {
     /// This must be called before the updater can check for updates. If starting fails,
     /// the error will be shown to the user.
     func startUpdater() {
+        guard let updater else { return }
         do {
             try updater.start()
         } catch {
-            userDriver.viewModel.state = .error(.init(
+            viewModel.state = .error(.init(
                 error: error,
                 retry: { [weak self] in
-                    self?.userDriver.viewModel.state = .idle
+                    self?.viewModel.state = .idle
                     self?.startUpdater()
                 },
                 dismiss: { [weak self] in
-                    self?.userDriver.viewModel.state = .idle
+                    self?.viewModel.state = .idle
                 }
             ))
         }
@@ -58,12 +69,14 @@ class UpdateController {
 
     /// Check for updates.
     ///
-    /// This is typically connected to a menu item action.
-    func checkForUpdates() {
+    /// Returns false when this build does not support updates.
+    @discardableResult
+    func checkForUpdates() -> Bool {
+        guard let updater else { return false }
         // If we're already idle, then just check for updates immediately.
         if viewModel.state == .idle {
             updater.checkForUpdates()
-            return
+            return true
         }
 
         if case let .installing(installing) = viewModel.state {
@@ -87,7 +100,7 @@ class UpdateController {
             default:
                 break
             }
-            return
+            return true
         }
 
         // If we're not idle then we need to cancel any prior state.
@@ -97,8 +110,9 @@ class UpdateController {
         // The 100ms is arbitrary and I'd rather not, but we have to wait more than
         // one loop tick it seems.
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(100)) { [weak self] in
-            self?.updater.checkForUpdates()
+            self?.updater?.checkForUpdates()
         }
+        return true
     }
 }
 

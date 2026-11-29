@@ -63,10 +63,16 @@ disabling TLS verification.
 | ReleaseLocal  | `local.gustty.release` | `macos/build/ReleaseLocal/Gustty.app` (`Gustty`) |
 | Release       | `local.gustty.release` | `macos/build/Release/Gustty.app` (`Gustty`) |
 
-All configurations use ad-hoc signing, disabled automatic updates and the
+All configurations use ad-hoc signing, disabled in-app updates and the
 `Contents/MacOS/gustty` executable. The target and Swift module retain upstream
 names. `Release` now has the same Gustty app settings and feature flag as
 `ReleaseLocal`; the build/install helper continues to use `ReleaseLocal`.
+
+Gustty does not ship a Sparkle feed or signing key, so it never creates or starts
+an updater. The update menu and command-palette entry are hidden, and
+`check_for_updates` returns unsupported. Saved Sparkle preferences and the
+`auto-update` / `auto-update-channel` settings cannot enable updates. Update by
+refreshing the source and rerunning the build/install helper.
 
 `macos/build.nu` stamps all three configurations with a UTC build number
 (`YYYYMMDD.HHMMSS`) before Xcode processes and signs the bundle. It changes on

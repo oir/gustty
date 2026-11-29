@@ -749,7 +749,7 @@ extension Ghostty {
                 setReadonly(app, target: target, v: action.action.readonly)
 
             case GHOSTTY_ACTION_CHECK_FOR_UPDATES:
-                checkForUpdates(app)
+                return checkForUpdates(app)
 
             case GHOSTTY_ACTION_OPEN_URL:
                 return openURL(action.action.open_url)
@@ -807,10 +807,9 @@ extension Ghostty {
 
         private static func checkForUpdates(
             _ app: ghostty_app_t
-        ) {
-            if let appDelegate = NSApplication.shared.delegate as? AppDelegate {
-                appDelegate.checkForUpdates(nil)
-            }
+        ) -> Bool {
+            guard let appDelegate = NSApplication.shared.delegate as? AppDelegate else { return false }
+            return appDelegate.updateController.checkForUpdates()
         }
 
         private static func openURL(

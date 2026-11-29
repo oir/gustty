@@ -216,6 +216,7 @@ class AppDelegate: NSObject,
         NSApp.mainMenu?.items.first?.title = appName
         NSApp.mainMenu?.items.first?.submenu?.title = appName
         menuAbout?.title = "About \(appName)"
+        menuCheckForUpdates?.isHidden = !UpdateController.isSupported
         menuHide?.title = "Hide \(appName)"
         menuQuit?.title = "Quit \(appName)"
         menuSetAsDefaultTerminal?.title = "Make \(appName) the Default Terminal"
@@ -900,21 +901,13 @@ class AppDelegate: NSObject,
         // defined by our "auto-update" configuration (if set) or fall back to Sparkle
         // user-based defaults.
         if Bundle.main.infoDictionary?["SUEnableAutomaticChecks"] as? Bool == false {
-            updateController.updater.automaticallyChecksForUpdates = false
-            updateController.updater.automaticallyDownloadsUpdates = false
+            updateController.updater?.automaticallyChecksForUpdates = false
+            updateController.updater?.automaticallyDownloadsUpdates = false
         } else if let autoUpdate = config.autoUpdate {
-            updateController.updater.automaticallyChecksForUpdates =
+            updateController.updater?.automaticallyChecksForUpdates =
                 autoUpdate == .check || autoUpdate == .download
-            updateController.updater.automaticallyDownloadsUpdates =
+            updateController.updater?.automaticallyDownloadsUpdates =
                 autoUpdate == .download
-            /*
-             To test `auto-update` easily, uncomment the line below and
-             delete `SUEnableAutomaticChecks` in Ghostty-Info.plist.
-
-             Note: When `auto-update = download`, you may need to
-             `Clean Build Folder` if a background install has already begun.
-             */
-            // updateController.updater.checkForUpdatesInBackground()
         }
 
         // Config could change keybindings, so update everything that depends on that
@@ -1457,6 +1450,9 @@ extension AppDelegate {
 extension AppDelegate: NSMenuItemValidation {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
+        case #selector(checkForUpdates(_:)):
+            return UpdateController.isSupported
+
         case #selector(focusNextAgent(_:)), #selector(focusPreviousAgent(_:)), #selector(focusNextAgentNeedingAttention(_:)):
             return canFocusNextAgent
 

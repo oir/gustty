@@ -77,6 +77,8 @@ def check(configuration, logs):
         require(info.get(key) == expected, f"Expected {key}={expected!r}, found {info.get(key)!r}")
     require((app / "Contents/Resources/Gustty.icns").is_file(), "Missing Gustty app icon")
     require(info.get("SUEnableAutomaticChecks") is False, "Automatic update checks must be disabled")
+    require("SUFeedURL" not in info and "SUPublicEDKey" not in info,
+            "Local builds must not configure a Sparkle update feed or signing key")
     check_artwork(app, logs)
 
     # Use the build's recorded revision/status, even if the checkout has changed since.
