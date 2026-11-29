@@ -41,6 +41,10 @@ enum GusttyAgentResumeCLI {
             }
             let destination = session.sessionID.map { "session \($0)" } ?? "before its first prompt"
             FileHandle.standardError.write(Data("Gustty: reopening \(session.context.provider.rawValue) \(destination).\n".utf8))
+            if !session.context.options.isEmpty {
+                let options = session.context.options.map(GusttyProviderCLI.shellQuote).joined(separator: " ")
+                FileHandle.standardError.write(Data("Gustty: saved launch options: \(options)\n".utf8))
+            }
             // No prompt or continuation action: the provider opens its history
             // ready for input, and owns missing-history/authentication errors.
             let command = ["agents", "run-\(session.context.provider.rawValue)", "--"] + session.arguments

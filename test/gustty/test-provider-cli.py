@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import pty
 import select
+import shlex
 import signal
 import socket
 import subprocess
@@ -564,6 +565,40 @@ sys.exit(17)
         self.assertEqual([request["command"] for request in server.requests],
                          ["agents.claim-resume", "integrations.snapshot", "agents.register-codex"])
         self.assertEqual(server.requests[-1]["resumeContext"]["options"], options)
+
+    def test_restoration_displays_and_forwards_original_launch_options(self):
+        session = str(uuid.uuid4())
+        provider, options = "codex", []
+
+        def response(request):
+            if request["command"] == "agents.claim-resume":
+                return {"version": 1, "ok": True, "resume": {
+                    "context": {"provider": provider, "workingDirectory": str(self.root), "options": options,
+                                "canRelaunchWithoutSession": False}, "sessionID": session}}
+            return self.response(request)
+
+        server = self.server(response)
+        for provider, options in [
+            ("codex", ["--sandbox", "danger-full-access", "--ask-for-approval", "never", "--approve-for-me",
+                       "--config", 'sandbox_mode="danger-full-access"', "--config", 'approval_policy="never"']),
+            ("claude", ["--permission-mode", "bypassPermissions", "--model", "a model's name"]),
+            ("codex", []),
+        ]:
+            with self.subTest(provider=provider, options=options):
+                self.trace.write_text("")
+                server.requests.clear()
+                status, output, _ = self.invoke(["agents", "restore", str(uuid.uuid4())], terminal=True)
+                self.assertEqual(status, 17, output)
+                self.assertIn(f"reopening {provider} session {session}".encode(), output)
+                notice = [line for line in output.decode().splitlines() if line.startswith("Gustty: saved launch options: ")]
+                if options:
+                    self.assertEqual(len(notice), 1)
+                    self.assertEqual(shlex.split(notice[0].removeprefix("Gustty: saved launch options: ")), options)
+                else:
+                    self.assertEqual(notice, [])
+                resumed = options + ["resume" if provider == "codex" else "--resume", session]
+                self.assertEqual(self.calls()[-1]["arguments"][-len(resumed):], resumed)
+                self.assertEqual(server.requests[-1]["resumeContext"]["options"], options)
 
     def test_explicit_and_automatic_codex_keep_existing_foreground_flags_and_prompt_text(self):
         self.server()

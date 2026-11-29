@@ -552,7 +552,15 @@ Prompts, picker/continue/fork actions and worktree creation are not replayed;
 hooks report the actual worktree directory. Unknown options disable resumption
 with a message instead of silently changing launch intent. The allowlist in
 `GusttyAgentResume.Context.capture` is authoritative, including supported Codex
-`-c` keys; arbitrary config and bypass flags are excluded.
+`-c` keys. Saved options are printed before relaunch. Codex `--sandbox`,
+`--ask-for-approval`, `--approve-for-me`, `-c sandbox_mode=…` and
+`-c approval_policy=…`, and Claude `--permission-mode` are retained, including
+permissive values. Arbitrary config and unsupported flags such as
+`--dangerously-bypass-approvals-and-sandbox` disable automatic resumption.
+Gustty captures these options from the original launch command. Individual
+approvals and remembered command rules remain provider-owned; Gustty never turns
+them into launch flags. The provider also reads its current configuration, so the
+printed options are CLI overrides, not a report of its effective permissions.
 
 [GusttyLegacyRestoration](../Sources/Features/Gustty/GusttyLegacyRestoration.swift)
 reads older spaces archives as visible native windows. Migration preserves

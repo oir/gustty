@@ -247,6 +247,11 @@ attention toast. The provider keeps the conversation history. Gustty saves
 conversation references and supported launch settings; it doesn't save
 transcripts or credentials.
 
+Saved launch options, including explicit approval and sandbox settings, are
+printed and reused when an agent reopens. These come from its original launch
+command. Gustty doesn't turn approvals made during a session into launch flags;
+the provider manages those decisions and any remembered command rules.
+
 Resuming a conversation requires Ghostty's zsh, bash or fish integration and the
 provider executable on the restored shell's PATH. New tabs and splits still open
 ordinary shells. If a directory, executable or conversation history is missing,
