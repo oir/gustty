@@ -10,6 +10,10 @@ enum GusttyControlSocket {
 
     static var directory: String { "/tmp/gustty-\(geteuid())" }
 
+    // A valid registration can contain 8 KiB of launch options and two 4 KiB
+    // paths. Leave room for JSON escaping, field names, identities and framing.
+    static let requestLimit = 64 * 1024
+
     static func defaultPath(bundleID: String = Bundle.main.bundleIdentifier ?? "local.gustty.debug") -> String {
         "\(directory)/\(bundleID).sock"
     }
@@ -209,7 +213,7 @@ final class GusttyControlServer: @unchecked Sendable {
                     // the listener's flags. Reads/writes have a five-second timeout.
                     guard fcntl(client, F_SETFL, 0) == 0 else { throw GusttyControlSocket.SocketError("configure client") }
                     try GusttyControlSocket.configure(client)
-                    let data = try GusttyControlSocket.readFrame(client, limit: 16 * 1024)
+                    let data = try GusttyControlSocket.readFrame(client, limit: GusttyControlSocket.requestLimit)
                     let request = try JSONDecoder().decode(GusttyControlRequest.self, from: data)
                     Task {
                         let response = await handler(request)

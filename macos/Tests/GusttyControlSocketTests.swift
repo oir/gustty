@@ -67,6 +67,42 @@ struct GusttyControlSocketTests {
         #expect(response.ok && response.terminals == [])
     }
 
+    @Test(arguments: [GusttyAgentResume.Provider.codex, .claude])
+    func largestValidResumeContextFitsTheRequest(provider: GusttyAgentResume.Provider) async throws {
+        let path = endpoint()
+        defer { try? FileManager.default.removeItem(atPath: (path as NSString).deletingLastPathComponent) }
+        let option = provider == .codex ? "--profile" : "--agent"
+        // Exercise all three size bounds, with characters that expand in JSON.
+        let context = GusttyAgentResume.Context(
+            provider: provider,
+            workingDirectory: "/" + String(repeating: "\\", count: 4095),
+            options: ["--model", String(repeating: "\"", count: 4096), option,
+                      String(repeating: "\\", count: 8192 - 7 - 4096 - option.utf8.count)],
+            configurationDirectory: "/" + String(repeating: "\"", count: 4095))
+        #expect(context.isValid)
+        let request = GusttyControlRequest(command: "agents.register-\(provider.rawValue)", terminalID: UUID(),
+                                           name: provider.rawValue, processID: getpid(), resumeContext: context)
+        #expect(try JSONEncoder().encode(request).count > 16 * 1024)
+        let server = try GusttyControlServer(path: path) { received in
+            .init(ok: received.resumeContext == context && received.terminalID == request.terminalID)
+        }
+        defer { server.stop() }
+        let response = try await Task.detached { try GusttyControlSocket.request(request, path: path) }.value
+        #expect(response.ok)
+    }
+
+    @Test func serverRejectsRequestsAboveTheLimitBeforeDispatch() async throws {
+        let path = endpoint()
+        defer { try? FileManager.default.removeItem(atPath: (path as NSString).deletingLastPathComponent) }
+        let server = try GusttyControlServer(path: path) { _ in .failure("unexpected_dispatch", "Oversized request reached handler") }
+        defer { server.stop() }
+        let response = try await Task.detached {
+            try GusttyControlSocket.request(.init(command: "list", name: String(repeating: "x", count: GusttyControlSocket.requestLimit)), path: path)
+        }.value
+        #expect(response.error?.code == "invalid_request")
+        #expect(response.error?.message == "Control message exceeds the size limit")
+    }
+
     @Test func refusesUnsafeDirectoryAndExistingFile() throws {
         let path = endpoint()
         let directory = (path as NSString).deletingLastPathComponent
