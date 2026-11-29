@@ -1365,6 +1365,7 @@ class BaseTerminalController: NSWindowController,
     func windowDidResize(_ notification: Notification) {
         windowFrameDidChange()
         GusttyWindowController.shared.scheduleRefresh()
+        GusttyTabGroupFrames.shared.scheduleSynchronization(of: window?.tabGroup)
     }
 
     func windowDidMove(_ notification: Notification) {

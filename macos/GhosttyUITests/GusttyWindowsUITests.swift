@@ -391,6 +391,9 @@ final class GusttyWindowsUITests: GhosttyCustomConfigCase {
         let betaBoot = try XCTUnwrap((app.windows.firstMatch.textViews.firstMatch.value as? String)?
             .components(separatedBy: "\n").first { $0.hasPrefix("READY pid=") })
         let beta = try addAgent("Beta", binary, socket)
+        // Tiled only after the second tab exists, so the hidden first tab has to
+        // follow the new size. On macOS 27.2.1 AppKit otherwise ends the tab drag
+        // below as soon as the tab bar moves to that differently sized tab.
         app.menuItems["_zoomLeft:"].firstMatch.click()
 
         _ = try gusttyCLI(binary, socket, ["windows", "create", "--directory", runtime.path])

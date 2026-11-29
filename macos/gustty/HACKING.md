@@ -25,6 +25,11 @@ adds panes and per-window sidebars without introducing a separate spaces layer.
 Agent identity/state remains shared across windows so native tab moves keep
 tracking intact.
 
+One adjustment keeps native tab dragging working. After a resize settles, the
+hidden tabs of a group take the visible tab's frame (`GusttyTabGroupFrames`).
+AppKit resizes a hidden tab only when it is next shown, and macOS 27.2.1 ends a
+tab drag when the tab bar moves to a sibling tab of a different size.
+
 For baseline comparisons, `GUSTTY_DISABLE_SIDEBAR=1` hides the sidebar and toast
 overlay without disabling tracking or CLI control.
 
