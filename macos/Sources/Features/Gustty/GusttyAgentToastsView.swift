@@ -14,16 +14,19 @@ struct GusttyAgentToastsView: View {
             if activeState == .key {
                 ForEach(store.toasts(in: windows.windowID(containing: tabID))) { toast in
                     if let agent = store.agents.first(where: { $0.id == toast.agentID }) {
+                        let presentation = store.presentation(for: agent)
+                        let statusText = toast.status == .done ? "finished" : "needs input"
                         HStack(alignment: .top, spacing: 8) {
                             Button { visit(agent.id) } label: {
                                 HStack(alignment: .top, spacing: 10) {
                                     Image(systemName: toast.status == .done ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
                                         .foregroundColor(toast.status == .done ? .green : .orange)
                                     VStack(alignment: .leading, spacing: 4) {
-                                        Text("\(agent.name) \(toast.status == .done ? "finished" : "needs input")")
+                                        Text("\(presentation.title) \(statusText)")
                                             .fontWeight(.medium).lineLimit(1)
-                                        Text(windows.title(of: agent.tabID))
-                                            .font(.caption).foregroundColor(.secondary).lineLimit(1)
+                                        if let project = presentation.project {
+                                            Text(project).font(.caption).foregroundColor(.secondary).lineLimit(1)
+                                        }
                                     }
                                     Spacer(minLength: 0)
                                 }
@@ -33,7 +36,8 @@ struct GusttyAgentToastsView: View {
                             .buttonStyle(.plain)
                             .backport.pointerStyle(.link)
                             .help("Show agent terminal")
-                            .accessibilityLabel("\(agent.name) \(toast.status == .done ? "finished" : "needs input"). Show terminal")
+                            .accessibilityLabel([presentation.title, presentation.project, statusText, "Show terminal"]
+                                .compactMap { $0 }.joined(separator: ". "))
                             .accessibilityIdentifier("gustty-toast-\(agent.id.uuidString)")
                             Button { store.dismissToast(toast.id) } label: {
                                 Image(systemName: "xmark").font(.caption).padding(3)
