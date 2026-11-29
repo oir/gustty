@@ -1,13 +1,20 @@
 # macOS Ghostty Application
 
 - Use `swiftlint` for formatting and linting Swift code.
+- Gustty should feel natural to a Ghostty user: windows contain native tabs,
+  and tabs contain panes. Keep AppKit's tab dragging, detaching, merging and
+  fullscreen behavior. Each agent sidebar shows its native window's tabs;
+  keep agent identity/state shared so moving a tab does not restart tracking.
+  Do not add a separate spaces layer or replace the native tab bar.
 - If code outside of `macos/` directory is modified, use
   `zig build -Demit-macos-app=false` before building the macOS app to update
   the underlying Ghostty library.
 - Use `macos/build.nu` to build the macOS app, do not use `zig build`
   (except to build the underlying library as mentioned above).
   - Build: `macos/build.nu [--scheme Ghostty] [--configuration Debug] [--action build]`
-  - Output: `macos/build/<configuration>/Ghostty.app` (e.g. `macos/build/Debug/Ghostty.app`)
+  - Debug, ReleaseLocal and Release output: `macos/build/<configuration>/Gustty.app`.
+    App executables are named `gustty`. Every configuration uses Gustty's
+    identity and artwork. The target and Swift module keep their upstream names.
 - Run unit tests directly with `macos/build.nu --action test`
 
 ## AppleScript
@@ -25,10 +32,10 @@
   (1) Build with `macos/build.nu`
   (2) Launch and activate the app via osascript using the absolute path
       to the built app bundle:
-      `osascript -e 'tell application "<absolute path to build/Debug/Ghostty.app>" to activate'`
+      `osascript -e 'tell application "<absolute path to build/Debug/Gustty.app>" to activate'`
   (3) Wait a few seconds for the app to fully launch and open a terminal.
   (4) Run test scripts with `osascript`, always targeting the app by
       its absolute path (not by name) to avoid calling the wrong
       application.
   (5) When done, quit via:
-      `osascript -e 'tell application "<absolute path to build/Debug/Ghostty.app>" to quit'`
+      `osascript -e 'tell application "<absolute path to build/Debug/Gustty.app>" to quit'`

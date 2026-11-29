@@ -1,5 +1,8 @@
 # Localizing Ghostty: The Contributors' Guide
 
+> This is upstream Ghostty documentation, preserved for reference. For Gustty
+> development, see [Developing Gustty](../macos/gustty/HACKING.md).
+
 Ghostty uses the `gettext` library/framework for localization, which has the
 distinct benefit of being able to be consumed directly by our two main
 app runtimes: macOS and GTK (Linux). The core would ideally remain agnostic

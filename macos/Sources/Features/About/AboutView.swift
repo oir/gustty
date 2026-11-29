@@ -74,11 +74,15 @@ struct AboutView: View {
 
     var body: some View {
         VStack(alignment: .center) {
-            CyclingIconView()
+            appIconImage()
+                .resizable()
+                .scaledToFit()
+                .frame(height: 128)
+                .accessibilityLabel("\(AppInfo.displayName) Application Icon")
 
             VStack(alignment: .center, spacing: 32) {
                 VStack(alignment: .center, spacing: 8) {
-                    Text("Ghostty")
+                    Text(AppInfo.displayName)
                         .bold()
                         .font(.title)
                     Text("Fast, native, feature-rich terminal \nemulator pushing modern features.")
@@ -104,9 +108,14 @@ struct AboutView: View {
                     if let build {
                         PropertyRow(label: "Build", text: build)
                     }
-                    if let commit, commit != "",
-                       let url = githubURL?.appendingPathComponent("/commits/\(commit)") {
-                        PropertyRow(label: "Commit", text: commit, url: url)
+                    if let commit, !commit.isEmpty {
+                        #if DEBUG || GUSTTY_LOCAL_BUILD
+                        PropertyRow(label: "Commit", text: commit)
+                        #else
+                        if let url = githubURL?.appendingPathComponent("/commits/\(commit)") {
+                            PropertyRow(label: "Commit", text: commit, url: url)
+                        }
+                        #endif
                     }
                 }
                 .frame(maxWidth: .infinity)
@@ -120,6 +129,15 @@ struct AboutView: View {
                     if let url = githubURL {
                         Button("GitHub") {
                             openURL(url)
+                        }
+                    }
+                    if let url = Bundle.main.url(
+                        forResource: "ThirdPartyNotices",
+                        withExtension: "txt",
+                        subdirectory: "GusttyLicenses"
+                    ) {
+                        Button("Licenses") {
+                            NSWorkspace.shared.open(url)
                         }
                     }
                 }

@@ -2,6 +2,21 @@ import AppKit
 import Cocoa
 import GhosttyKit
 
+if CommandLine.arguments.dropFirst().first == "+gustty" {
+    exit(GusttyCLI.run(Array(CommandLine.arguments.dropFirst(2))))
+}
+
+#if DEBUG || GUSTTY_LOCAL_BUILD
+// An optimized core prefers GHOSTTY_RESOURCES_DIR over bundle discovery.
+// Launching Gustty from another terminal must not load that app's shell
+// scripts instead of our agent integration. Set this before ghostty_init
+// snapshots the environment, including for the library's CLI actions.
+if let resources = Bundle.main.resourceURL?.appendingPathComponent("ghostty", isDirectory: true),
+   FileManager.default.fileExists(atPath: resources.appendingPathComponent("shell-integration").path) {
+    setenv("GHOSTTY_RESOURCES_DIR", resources.path, 1)
+}
+#endif
+
 // Initialize Ghostty global state. We do this once right away because the
 // CLI APIs require it and it lets us ensure it is done immediately for the
 // rest of the app.

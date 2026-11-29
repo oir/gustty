@@ -94,6 +94,35 @@ function __ghostty_setup --on-event fish_prompt -d "Setup ghostty integration"
         fish_add_path --global --path --append "$GHOSTTY_BIN_DIR"
     end
 
+    # Gustty's per-terminal environment opts into automatic agent tracking.
+    # --wraps preserves provider completions; existing user functions take priority.
+    if test -n "$GUSTTY_TERMINAL_ID"; and test -x "$GUSTTY_CLI"; and test "$GUSTTY_DISABLE_CODEX_INTEGRATION" != 1; and not functions -q codex
+        function codex --wraps=codex --description "Codex with Gustty status tracking"
+            if test -x "$GUSTTY_CLI"
+                "$GUSTTY_CLI" +gustty agents auto-codex -- $argv
+            else
+                command codex $argv
+            end
+        end
+        set -g __gustty_codex_wrapper (functions codex | string collect)
+    end
+
+    if test -n "$GUSTTY_TERMINAL_ID"; and test -x "$GUSTTY_CLI"; and test "$GUSTTY_DISABLE_CLAUDE_INTEGRATION" != 1; and not functions -q claude
+        function claude --wraps=claude --description "Claude Code with Gustty status tracking"
+            if test -x "$GUSTTY_CLI"
+                "$GUSTTY_CLI" +gustty agents auto-claude -- $argv
+            else
+                command claude $argv
+            end
+        end
+        set -g __gustty_claude_wrapper (functions claude | string collect)
+    end
+
+    if test -n "$GUSTTY_TERMINAL_ID"; and test -x "$GUSTTY_CLI"; and test -r "$GHOSTTY_RESOURCES_DIR/shell-integration/gustty/integration.fish"
+        source "$GHOSTTY_RESOURCES_DIR/shell-integration/gustty/integration.fish"
+        __gustty_report_integrations
+    end
+
     # When using sudo shell integration feature, ensure $TERMINFO is set
     # and `sudo` is not already a function or alias
     if contains sudo $features; and test -n "$TERMINFO"; and test file = (type -t sudo 2> /dev/null; or echo "x")
@@ -130,7 +159,11 @@ function __ghostty_setup --on-event fish_prompt -d "Setup ghostty integration"
             set -l flags
             contains ssh-env $features; or set -a flags --forward-env=false
             contains ssh-terminfo $features; or set -a flags --terminfo=false
-            "$GHOSTTY_BIN_DIR/ghostty" +ssh $flags -- $argv
+            set -l executable "$GHOSTTY_BIN_DIR/ghostty"
+            if test -x "$GHOSTTY_BIN_DIR/gustty"
+                set executable "$GHOSTTY_BIN_DIR/gustty"
+            end
+            "$executable" +ssh $flags -- $argv
         end
     end
 
@@ -173,6 +206,16 @@ function __ghostty_setup --on-event fish_prompt -d "Setup ghostty integration"
     end
     __ghostty_mark_prompt_start
     __update_cwd_osc
+
+    # Resume only in this restored pane; provider children and future prompts
+    # must not inherit or repeat its startup request.
+    if test -n "$GUSTTY_TERMINAL_ID"
+        set --local gustty_resume_token "$GUSTTY_RESUME_TOKEN"
+        set --erase --global GUSTTY_RESUME_TOKEN
+        if test -n "$gustty_resume_token"; and test -x "$GUSTTY_CLI"
+            "$GUSTTY_CLI" +gustty agents restore "$gustty_resume_token"; or true
+        end
+    end
 end
 
 ghostty_exit

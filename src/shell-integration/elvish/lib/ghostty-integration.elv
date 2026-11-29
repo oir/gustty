@@ -1,5 +1,6 @@
 {
   use platform
+  use os
   use str
 
   # Clean up XDG_DATA_DIRS by removing GHOSTTY_SHELL_INTEGRATION_XDG_DIR
@@ -82,6 +83,9 @@
   # feature flags into command options.
   fn ssh-integration {|@args|
     var ghostty = $E:GHOSTTY_BIN_DIR/"ghostty"
+    if (os:is-regular $E:GHOSTTY_BIN_DIR/"gustty") {
+      set ghostty = $E:GHOSTTY_BIN_DIR/"gustty"
+    }
     var flags = []
     if (not (has-value $features ssh-env)) {
       set flags = (conj $flags --forward-env=false)

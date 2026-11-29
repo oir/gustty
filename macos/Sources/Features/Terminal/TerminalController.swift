@@ -51,6 +51,14 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
     /// re-showing a tab/window that was already closed.
     private var pendingInitialPresentation: DispatchWorkItem?
 
+    /// A background window on another Space keeps its presentation restrictions
+    /// until that Space becomes active, rather than joining the fullscreen source.
+    private var backgroundWindowSpaceObservation: AnyCancellable?
+
+    /// Consumed by the base initializer's first surface-tree callback, before
+    /// that callback can load the window with an empty terminal projection.
+    private var initialUtility: GusttyUtilityPane?
+
     /// This is set to false by init if the window managed by this controller should not be restorable.
     /// For example, terminals executing custom scripts are not restorable.
     private var restorable: Bool = true
@@ -58,25 +66,33 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
     /// The configuration derived from the Ghostty config so we don't need to rely on references.
     private(set) var derivedConfig: DerivedConfig
 
+    @Published private(set) var gusttySidebarColors: GusttySidebarColors
+
     /// The notification cancellable for focused surface property changes.
     private var surfaceAppearanceCancellables: Set<AnyCancellable> = []
 
     init(_ ghostty: Ghostty.App,
          withBaseConfig base: Ghostty.SurfaceConfiguration? = nil,
          withSurfaceTree tree: SplitTree<Ghostty.SurfaceView>? = nil,
-         parent: NSWindow? = nil
+         parent: NSWindow? = nil,
+         utility: GusttyUtilityPane? = nil,
+         tabID: UUID = UUID()
     ) {
         // The window we manage is not restorable if we've specified a command
         // to execute. We do this because the restored window is meaningless at the
         // time of writing this: it'd just restore to a shell in the same directory
         // as the script. We may want to revisit this behavior when we have scrollback
         // restoration.
-        self.restorable = (base?.command ?? "") == ""
+        self.restorable = utility == nil && (base?.command ?? "") == ""
+        self.initialUtility = utility
 
         // Setup our initial derived config based on the current app config
         self.derivedConfig = DerivedConfig(ghostty.config)
+        self.gusttySidebarColors = GusttySidebarColors(
+            background: ghostty.config.backgroundColor, foreground: ghostty.config.foregroundColor,
+            status: ghostty.config.gusttyTheme.agentStatusColors)
 
-        super.init(ghostty, baseConfig: base, surfaceTree: tree)
+        super.init(ghostty, baseConfig: base, surfaceTree: utility == nil ? tree : .init(), tabID: tabID)
 
         // Setup our notifications for behaviors
         let center = NotificationCenter.default
@@ -166,10 +182,48 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         DispatchQueue.main.async(execute: workItem)
     }
 
+    /// Convert once, retaining the existing surfaces and split ratios. Old
+    /// terminal-only undo snapshots cannot represent a mixed layout.
+    func ensureGusttyLayout() -> GusttyPaneLayout {
+        if let gusttyLayout { return gusttyLayout }
+        let layout = GusttyPaneLayout(controller: self)
+        gusttyLayout = layout
+        undoManager?.removeAllActions(withTarget: self)
+        layout.synchronize()
+        return layout
+    }
+
+    override func newSplit(at oldView: Ghostty.SurfaceView,
+                           direction: SplitTree<Ghostty.SurfaceView>.NewDirection,
+                           baseConfig config: Ghostty.SurfaceConfiguration? = nil,
+                           focusNewPane: Bool = true) -> Ghostty.SurfaceView? {
+        guard let layout = gusttyLayout else {
+            return super.newSplit(at: oldView, direction: direction, baseConfig: config, focusNewPane: focusNewPane)
+        }
+        let direction: GusttyPaneLayout.Tree.NewDirection = switch direction {
+        case .left: .left
+        case .right: .right
+        case .up: .up
+        case .down: .down
+        }
+        return layout.split(at: oldView.id, utility: nil, direction: direction, config: config, focusNewPane: focusNewPane)?.terminal
+    }
+
     // MARK: Base Controller Overrides
 
     override func surfaceTreeDidChange(from: SplitTree<Ghostty.SurfaceView>, to: SplitTree<Ghostty.SurfaceView>) {
+        // super reads window occlusion, which can synchronously run windowDidLoad.
+        // Install utility content first so it is registered and never mistaken
+        // for an empty terminal tab during that initial window load.
+        if let utility = initialUtility {
+            initialUtility = nil
+            gusttyLayout = GusttyPaneLayout(controller: self, utility: utility)
+        }
         super.surfaceTreeDidChange(from: from, to: to)
+        if let gusttyLayout {
+            gusttyLayout.terminalsDidChange(to: to)
+            return
+        }
 
         // Whenever our surface tree changes in any way (new split, close split, etc.)
         // we want to invalidate our state.
@@ -192,6 +246,13 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         moveFocusFrom oldView: Ghostty.SurfaceView? = nil,
         undoAction: String? = nil
     ) {
+        if let layout = gusttyLayout {
+            surfaceTree = newTree
+            let target = newView.flatMap { layout.pane($0.id)?.id } ?? layout.focusedID
+            if let target { layout.requestFocus(target) }
+            return
+        }
+
         // We have a special case if our tree is empty to close our tab immediately.
         // This makes it so that undo is handled properly.
         if newTree.isEmpty {
@@ -249,9 +310,11 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
     static func newWindow(
         _ ghostty: Ghostty.App,
         withBaseConfig baseConfig: Ghostty.SurfaceConfiguration? = nil,
-        withParent explicitParent: NSWindow? = nil
+        withParent explicitParent: NSWindow? = nil,
+        utility: GusttyUtilityPane? = nil,
+        focusNewWindow: Bool = true
     ) -> TerminalController {
-        let c = TerminalController.init(ghostty, withBaseConfig: baseConfig)
+        let c = TerminalController.init(ghostty, withBaseConfig: baseConfig, utility: utility)
 
         // Get our parent. Our parent is the one explicitly given to us,
         // otherwise the focused terminal, otherwise an arbitrary one.
@@ -260,58 +323,64 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
             c.isBackgroundOpaque = parentController.isBackgroundOpaque
         }
 
-        if let parent, parent.styleMask.contains(.fullScreen) {
-            // If our previous window was fullscreen then we want our new window to
-            // be fullscreen. This behavior actually doesn't match the native tabbing
-            // behavior of macOS apps where new windows create tabs when in native
-            // fullscreen but this is how we've always done it. This matches iTerm2
-            // behavior.
-            c.toggleFullscreen(mode: .native)
-        } else if let fullscreenMode = ghostty.config.windowFullscreen {
-            switch fullscreenMode {
-            case .native:
-                // Native has to be done immediately so that our stylemask contains
-                // fullscreen for the logic later in this method.
+        if !focusNewWindow {
+            // Entering fullscreen can switch macOS Spaces. Background creation
+            // uses a regular window even when fullscreen is configured/inherited.
+            c.showWindowInBackground()
+        } else {
+            if let parent, parent.styleMask.contains(.fullScreen) {
+                // If our previous window was fullscreen then we want our new window to
+                // be fullscreen. This behavior actually doesn't match the native tabbing
+                // behavior of macOS apps where new windows create tabs when in native
+                // fullscreen but this is how we've always done it. This matches iTerm2
+                // behavior.
                 c.toggleFullscreen(mode: .native)
+            } else if let fullscreenMode = ghostty.config.windowFullscreen {
+                switch fullscreenMode {
+                case .native:
+                    // Native has to be done immediately so that our stylemask contains
+                    // fullscreen for the logic later in this method.
+                    c.toggleFullscreen(mode: .native)
 
-            case .nonNative, .nonNativeVisibleMenu, .nonNativePaddedNotch:
-                // If we're non-native then we have to do it on a later loop
-                // so that the content view is setup.
-                DispatchQueue.main.async {
-                    c.toggleFullscreen(mode: fullscreenMode)
-                }
-            }
-        }
-
-        c.scheduleInitialPresentation {
-            // We're dispatching this async because in some cases AppKit will tab this window,
-            // although we have a check in `windowDidLoad` and it works in most cases, but not for AppIntent
-            //
-            // That weird tabbing behavior only happens in the following cases at the point of writing.
-            // - Creating a window via the Shortcuts app for now.
-            // - Creating a window via `New Ghostty Window Here` service.
-            c.showWindowSafely(self)
-
-            // Only cascade if we aren't fullscreen.
-            if let window = c.window {
-                if !window.styleMask.contains(.fullScreen) {
-                    let hasFixedPos = c.derivedConfig.windowPositionX != nil && c.derivedConfig.windowPositionY != nil
-                    // We're dispatching this async because otherwise the lastCascadePoint doesn't
-                    // take effect after positioning in `showWindow`. Our best theory is there is
-                    // some next-event-loop-tick logic that Cocoa is doing that we need to be after.
+                case .nonNative, .nonNativeVisibleMenu, .nonNativePaddedNotch:
+                    // If we're non-native then we have to do it on a later loop
+                    // so that the content view is setup.
                     DispatchQueue.main.async {
-                        Self.applyCascade(to: window, hasFixedPos: hasFixedPos)
+                        c.toggleFullscreen(mode: fullscreenMode)
                     }
                 }
             }
 
-            // All new_window actions force our app to be active, so that the new
-            // window is focused and visible.
-            NSApp.activate(ignoringOtherApps: true)
+            c.scheduleInitialPresentation {
+                // We're dispatching this async because in some cases AppKit will tab this window,
+                // although we have a check in `windowDidLoad` and it works in most cases, but not for AppIntent
+                //
+                // That weird tabbing behavior only happens in the following cases at the point of writing.
+                // - Creating a window via the Shortcuts app for now.
+                // - Creating a window via `New Ghostty Window Here` service.
+                c.showWindowSafely(self)
+
+                // Only cascade if we aren't fullscreen.
+                if let window = c.window {
+                    if !window.styleMask.contains(.fullScreen) {
+                        let hasFixedPos = c.derivedConfig.windowPositionX != nil && c.derivedConfig.windowPositionY != nil
+                        // We're dispatching this async because otherwise the lastCascadePoint doesn't
+                        // take effect after positioning in `showWindow`. Our best theory is there is
+                        // some next-event-loop-tick logic that Cocoa is doing that we need to be after.
+                        DispatchQueue.main.async {
+                            Self.applyCascade(to: window, hasFixedPos: hasFixedPos)
+                        }
+                    }
+                }
+
+                // All new_window actions force our app to be active, so that the new
+                // window is focused and visible.
+                NSApp.activate(ignoringOtherApps: true)
+            }
         }
 
         // Setup our undo
-        if let undoManager = c.undoManager {
+        if utility == nil, let undoManager = c.undoManager {
             undoManager.setActionName("New Window")
             undoManager.registerUndo(
                 withTarget: c,
@@ -330,7 +399,8 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
                     _ = TerminalController.newWindow(
                         ghostty,
                         withBaseConfig: baseConfig,
-                        withParent: explicitParent)
+                        withParent: explicitParent,
+                        focusNewWindow: focusNewWindow)
                 }
             }
         }
@@ -419,19 +489,27 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
     static func newTab(
         _ ghostty: Ghostty.App,
         from parent: NSWindow? = nil,
-        withBaseConfig baseConfig: Ghostty.SurfaceConfiguration? = nil
+        withBaseConfig baseConfig: Ghostty.SurfaceConfiguration? = nil,
+        utility: GusttyUtilityPane? = nil,
+        focusNewTab: Bool = true
     ) -> TerminalController? {
         // Making sure that we're dealing with a TerminalController. If not,
         // then we just create a new window.
         guard let parent,
               let parentController = parent.windowController as? TerminalController else {
-            return newWindow(ghostty, withBaseConfig: baseConfig, withParent: parent)
+            guard focusNewTab else { return nil }
+            return newWindow(ghostty, withBaseConfig: baseConfig, withParent: parent, utility: utility)
         }
+
+        // Background creation must stay in the requested native window. A
+        // titlebar without tabs must not silently create a separate window.
+        guard focusNewTab || parent.tabbingMode != .disallowed else { return nil }
 
         // If our parent is in non-native fullscreen, then new tabs do not work.
         // See: https://github.com/mitchellh/ghostty/issues/392
         if let fullscreenStyle = parentController.fullscreenStyle,
            fullscreenStyle.isFullscreen && !fullscreenStyle.supportsTabs {
+            guard focusNewTab else { return nil }
             let alert = NSAlert()
             alert.messageText = "Cannot Create New Tab"
             alert.informativeText = "New tabs are unsupported while in non-native fullscreen. Exit fullscreen and try again."
@@ -442,13 +520,18 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         }
 
         // Create a new window and add it to the parent
-        let controller = TerminalController.init(ghostty, withBaseConfig: baseConfig)
+        let controller = TerminalController.init(ghostty, withBaseConfig: baseConfig,
+                                                 utility: utility)
         controller.isBackgroundOpaque = parentController.isBackgroundOpaque
         guard let window = controller.window else { return controller }
+        if !focusNewTab, window.tabbingMode == .disallowed {
+            controller.close()
+            return nil
+        }
 
         // If the parent is miniaturized, then macOS exhibits really strange behaviors
         // so we have to bring it back out.
-        if parent.isMiniaturized { parent.deminiaturize(self) }
+        if focusNewTab, parent.isMiniaturized { parent.deminiaturize(self) }
 
         // If our parent tab group already has this window, macOS added it and
         // we need to remove it so we can set the correct order in the next line.
@@ -480,7 +563,11 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
             default:
                 tabCreated = parent.addTabbedWindowSafely(window, ordered: .above)
             }
-            if tabCreated {
+            if !tabCreated, !focusNewTab {
+                controller.close()
+                return nil
+            }
+            if tabCreated, focusNewTab {
                 // We set the selectedWindow early here because we want the next window
                 // to become first responder as quickly as possible. Usually this is
                 // set while `-[NSWindowController showWindow:]` is called, but we're
@@ -494,7 +581,7 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         // so this must cross the Objective-C exception bridge.
         // We don't need to dispatch this because `tabbingMode = .disallowed`
         // for HiddenTitlebarTerminalWindow.
-        controller.showWindowSafely(self)
+        if focusNewTab { controller.showWindowSafely(self) }
 
         // Windows with `macos-titlebar-style = hidden` create new windows when the
         // new tab binding is pressed, we should cascade those windows as well.
@@ -502,17 +589,19 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         // We're dispatching this async because otherwise the lastCascadePoint doesn't
         // take effect after position in `showWindow`. Our best theory is there is some
         // next-event-loop-tick logic that Cocoa is doing that we need to be after.
-        controller.scheduleInitialPresentation {
-            // Only cascade if we aren't fullscreen and are alone in the tab group.
-            if !window.styleMask.contains(.fullScreen) &&
-                window.tabGroup?.windows.count ?? 1 == 1 {
-                let hasFixedPos = controller.derivedConfig.windowPositionX != nil && controller.derivedConfig.windowPositionY != nil
-                Self.applyCascade(to: window, hasFixedPos: hasFixedPos)
-            }
+        if focusNewTab {
+            controller.scheduleInitialPresentation {
+                // Only cascade if we aren't fullscreen and are alone in the tab group.
+                if !window.styleMask.contains(.fullScreen) &&
+                    window.tabGroup?.windows.count ?? 1 == 1 {
+                    let hasFixedPos = controller.derivedConfig.windowPositionX != nil && controller.derivedConfig.windowPositionY != nil
+                    Self.applyCascade(to: window, hasFixedPos: hasFixedPos)
+                }
 
-            // We also activate our app so that it becomes front. This may be
-            // necessary for the dock menu.
-            NSApp.activate(ignoringOtherApps: true)
+                // We also activate our app so that it becomes front. This may be
+                // necessary for the dock menu.
+                NSApp.activate(ignoringOtherApps: true)
+            }
         }
 
         // It takes an event loop cycle until the macOS tabGroup state becomes
@@ -524,7 +613,7 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         }
 
         // Setup our undo
-        if let undoManager = parentController.undoManager {
+        if utility == nil, let undoManager = parentController.undoManager {
             undoManager.setActionName("New Tab")
             undoManager.registerUndo(
                 withTarget: controller,
@@ -543,7 +632,8 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
                     _ = TerminalController.newTab(
                         ghostty,
                         from: parent,
-                        withBaseConfig: baseConfig)
+                        withBaseConfig: baseConfig,
+                        focusNewTab: focusNewTab)
                 }
             }
         }
@@ -583,7 +673,7 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
     private func syncRestoration(_ config: Ghostty.Config) {
         guard isWindowLoaded, let window else { return }
         // Setting all three of these is required for restoration to work.
-        window.isRestorable = restorable && config.windowSaveState != "never"
+        window.isRestorable = restorable && gusttyLayout == nil && config.windowSaveState != "never"
         window.restorationClass = TerminalWindowRestoration.self
         window.identifier = .init(String(describing: TerminalWindowRestoration.self))
     }
@@ -593,6 +683,7 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
     /// changes, when a window is closed, and when tabs are reordered
     /// with the mouse.
     func relabelTabs() {
+        GusttyWindowController.shared.scheduleRefresh()
         // We only listen for frame changes if we have more than 1 window,
         // otherwise the accessory view doesn't matter.
         tabListenForFrame = window?.tabbedWindows?.count ?? 0 > 1
@@ -640,6 +731,7 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         guard tabWindowsHash != v else { return }
         tabWindowsHash = v
         self.relabelTabs()
+        GusttyWindowController.shared.scheduleRefresh()
     }
 
     override func syncAppearance() {
@@ -654,7 +746,7 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         guard let window = window as? TerminalWindow else { return }
 
         // Sync our zoom state for splits
-        window.surfaceIsZoomed = surfaceTree.isZoomed
+        window.surfaceIsZoomed = gusttyLayout?.tree.isZoomed ?? surfaceTree.isZoomed
 
         // Set the font for the window and tab titles.
         if let titleFontName = surfaceConfig.windowTitleFontFamily {
@@ -666,6 +758,15 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         // Call this last in case it uses any of the properties above.
         window.syncAppearance(surfaceConfig)
         terminalViewContainer?.ghosttyConfigDidChange(ghostty.config, preferredBackgroundColor: window.preferredBackgroundColor)
+
+        let background = window.preferredBackgroundColor ?? NSColor(surfaceConfig.backgroundColor)
+        let appearanceConfig = window.preferredAppearanceSurface?.derivedConfig ?? surfaceConfig
+        let colors = GusttySidebarColors(
+            background: !window.isOpaque && surfaceConfig.backgroundBlur.isGlassStyle ? .clear
+                : Color(nsColor: window.isOpaque ? background.withAlphaComponent(1) : background),
+            foreground: appearanceConfig.foregroundColor,
+            status: appearanceConfig.gusttyTheme.agentStatusColors)
+        if colors != gusttySidebarColors { gusttySidebarColors = colors }
     }
 
     /// Adjusts the given frame for the configured window position.
@@ -696,6 +797,11 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         _ node: SplitTree<Ghostty.SurfaceView>.Node,
         withConfirmation: Bool = true
     ) {
+        if gusttyLayout != nil {
+            super.closeSurface(node, withConfirmation: withConfirmation)
+            return
+        }
+
         // If this isn't the root then we're dealing with a split closure.
         if surfaceTree.root != node {
             super.closeSurface(node, withConfirmation: withConfirmation)
@@ -995,7 +1101,7 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
 
         let alert = NSAlert()
         alert.messageText = "Close All Windows?"
-        alert.informativeText = "All terminal sessions will be terminated."
+        alert.informativeText = all.compactMap(\.gusttyCloseWarning).first ?? "All terminal sessions will be terminated."
         alert.addButton(withTitle: "Close All Windows")
         alert.addButton(withTitle: "Cancel")
         alert.alertStyle = .warning
@@ -1075,7 +1181,7 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
     /// The current undo state for this controller
     var undoState: UndoState? {
         guard let window else { return nil }
-        guard !surfaceTree.isEmpty else { return nil }
+        guard gusttyLayout == nil, !surfaceTree.isEmpty else { return nil }
         return .init(
             frame: window.frame,
             surfaceTree: surfaceTree,
@@ -1095,6 +1201,9 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
     override func windowDidLoad() {
         super.windowDidLoad()
         guard let window else { return }
+        GusttyWindowController.shared.register(self)
+        gusttyLayout?.synchronize()
+        if gusttyLayout != nil { focusedSurfaceDidChange(to: nil) }
 
         // I copy this because we may change the source in the future but also because
         // I regularly audit our codebase for "ghostty.config" access because generally
@@ -1103,6 +1212,13 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         let config = ghostty.config
 
         syncRestoration(config)
+
+        // Decoded extension records are consumed once, after the window and
+        // terminal registry are ready. AppKit still owns the surrounding tree.
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            for surface in self.surfaceTree { surface.restoreGusttyExtensionIfNeeded() }
+        }
 
         // If we have only a single surface (no splits) and there is a default size then
         // we should resize to that default size.
@@ -1114,14 +1230,27 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
 
         // Initialize our content view to the SwiftUI root
         let container = TerminalViewContainer {
-            TerminalView(ghostty: ghostty, viewModel: self, delegate: self)
+            HStack(spacing: 0) {
+                if GusttyWindowController.showsSidebar {
+                    GusttySidebarView(ghostty: ghostty, controller: self)
+                }
+                TerminalView(ghostty: ghostty, viewModel: self, delegate: self)
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if GusttyWindowController.showsSidebar {
+                    GusttyAgentToastsView(store: .shared, tabID: gusttyTabID)
+                }
+            }
         }
 
         // Set the initial content size on the container so that
         // intrinsicContentSize returns the correct value immediately,
         // without waiting for @FocusedValue to propagate through the
         // SwiftUI focus chain.
-        container.initialContentSize = focusedSurface?.initialSize
+        container.initialContentSize = gusttyLayout == nil ? focusedSurface?.initialSize : NSSize(width: 760, height: 460)
+        if GusttyWindowController.showsSidebar {
+            container.initialContentSize?.width += ghostty.gusttyConfiguration.appearance.sidebarWidth + 1
+        }
 
         window.contentView = container
 
@@ -1172,9 +1301,9 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         syncAppearance(.init(config))
     }
 
-    /// Setup correct window frame before showing the window
-    override func showWindow(_ sender: Any?) {
-        guard let terminalWindow = window as? TerminalWindow else { return }
+    /// Apply the usual configured/saved geometry before either presentation path.
+    private func prepareInitialWindowFrame() -> Bool {
+        guard let terminalWindow = window as? TerminalWindow else { return false }
 
         // Set the initial window position. This must happen after the window
         // is fully set up (content view, toolbar, default size) so that
@@ -1196,17 +1325,62 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
             // This doesn't work in `windowDidLoad` somehow
             terminalWindow.center()
         }
+        return true
+    }
 
+    /// Setup correct window frame before showing the window
+    override func showWindow(_ sender: Any?) {
+        guard prepareInitialWindowFrame() else { return }
         super.showWindow(sender)
 
         syncAppearance()
     }
 
+    private func showWindowInBackground() {
+        guard prepareInitialWindowFrame(), let window else { return }
+        // Ordering must not turn this request into a tab, even when the user's
+        // system preference is "always". Restore normal native tabbing afterward.
+        let tabbingMode = window.tabbingMode
+        let collectionBehavior = window.collectionBehavior
+        let hasFullscreenSource = NSApp.windows.contains {
+            $0 !== window && $0.styleMask.contains(.fullScreen) && $0.isOnActiveSpace
+        }
+        window.tabbingMode = .disallowed
+        // Primary places this regular window on its own desktop instead of over
+        // fullscreen content. FullScreenNone also prevents AppKit from promoting
+        // it to fullscreen while ordering, even though it never becomes key.
+        window.collectionBehavior = collectionBehavior
+            .subtracting([.fullScreenPrimary, .fullScreenAuxiliary, .auxiliary, .canJoinAllApplications])
+            .union([.primary, .fullScreenNone])
+        defer { window.tabbingMode = tabbingMode }
+        let hasFixedPos = derivedConfig.windowPositionX != nil && derivedConfig.windowPositionY != nil
+        Self.applyCascade(to: window, hasFixedPos: hasFixedPos)
+        window.orderBack(nil)
+        syncAppearance()
+
+        // AppKit can still report the old Space immediately after orderBack.
+        // An active fullscreen source always requires the Space-change event.
+        if !hasFullscreenSource, window.isOnActiveSpace {
+            window.collectionBehavior = collectionBehavior
+        } else {
+            // Restoring immediately moves it back over the fullscreen source.
+            // Wait for a real Space change: either the person focuses this
+            // window or leaves fullscreen. No focus changes or timers are needed.
+            backgroundWindowSpaceObservation = NSWorkspace.shared.notificationCenter
+                .publisher(for: NSWorkspace.activeSpaceDidChangeNotification)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self, weak window] _ in
+                    guard let window, window.isOnActiveSpace else { return }
+                    window.collectionBehavior = collectionBehavior
+                    self?.backgroundWindowSpaceObservation = nil
+                }
+        }
+    }
+
     // Shows the "+" button in the tab bar, responds to that click.
     override func newWindowForTab(_ sender: Any?) {
         // Trigger the ghostty core event logic for a new tab.
-        guard let surface = self.focusedSurface?.surface else { return }
-        ghostty.newTab(surface: surface)
+        newTab(sender)
     }
 
     // MARK: NSWindowDelegate
@@ -1230,6 +1404,9 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
     }
 
     override func windowWillClose(_ notification: Notification) {
+        if let gusttyLayout { undoManager?.removeAllActions(withTarget: gusttyLayout) }
+        GusttyPaneRegistry.shared.removeAll(ownerID: gusttyTabID)
+        GusttyWindowController.shared.unregister(self)
         super.windowWillClose(notification)
         cancelPendingInitialPresentation()
         self.relabelTabs()
@@ -1265,9 +1442,16 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
     }
 
     override func windowDidBecomeKey(_ notification: Notification) {
+        GusttyWindowController.shared.scheduleRefresh()
         super.windowDidBecomeKey(notification)
         self.relabelTabs()
         self.fixTabBar()
+        if let layout = gusttyLayout, let id = layout.focusedID {
+            DispatchQueue.main.async { [weak self, weak layout] in
+                guard self?.window?.isKeyWindow == true, let layout, layout.focusedID == id else { return }
+                layout.requestFocus(id)
+            }
+        }
     }
 
     override func windowDidMove(_ notification: Notification) {
@@ -1312,32 +1496,46 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
     // MARK: First Responder
 
     @IBAction func newWindow(_ sender: Any?) {
-        guard let surface = focusedSurface?.surface else { return }
+        guard let surface = focusedSurface?.surface else {
+            if gusttyLayout != nil { _ = Self.newWindow(ghostty) }
+            return
+        }
         ghostty.newWindow(surface: surface)
     }
 
     @IBAction func newTab(_ sender: Any?) {
-        guard let surface = focusedSurface?.surface else { return }
+        guard let surface = focusedSurface?.surface else {
+            if gusttyLayout != nil { _ = Self.newTab(ghostty, from: window) }
+            return
+        }
         ghostty.newTab(surface: surface)
     }
 
     @IBAction func closeTab(_ sender: Any?) {
-        guard let window = window else { return }
+        closeTab(completion: {})
+    }
+
+    /// Shared by native actions and CLI requests; completion includes cancellation.
+    func closeTab(completion: @escaping () -> Void) {
+        guard let window = window else { completion(); return }
         guard window.tabGroup?.windows.count ?? 0 > 1 else {
-            closeWindow(sender)
+            closeWindow(completion: completion)
             return
         }
 
         guard surfaceTree.contains(where: { $0.needsConfirmQuit }) else {
             closeTabImmediately()
+            completion()
             return
         }
 
-        confirmClose(
-            messageText: "Close Tab?",
-            informativeText: "The terminal still has a running process. If you close the tab the process will be killed."
-        ) {
-            self.closeTabImmediately()
+        Task {
+            let response = await confirmCloseAsync(
+                messageText: "Close Tab?",
+                informativeText: gusttyCloseWarning
+                    ?? "The terminal still has a running process. If you close the tab the process will be killed.")
+            if [.OK, .alertFirstButtonReturn].contains(response) { closeTabImmediately() }
+            completion()
         }
     }
 
@@ -1367,7 +1565,9 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
 
         confirmClose(
             messageText: "Close Other Tabs?",
-            informativeText: "At least one other tab still has a running process. If you close the tab the process will be killed."
+            informativeText: tabGroup.windows.filter { $0 != self.window }
+                .compactMap { ($0.windowController as? BaseTerminalController)?.gusttyCloseWarning }.first
+                ?? "At least one other tab still has a running process. If you close the tab the process will be killed."
         ) {
             self.closeOtherTabsImmediately()
         }
@@ -1396,7 +1596,8 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
 
         confirmClose(
             messageText: "Close Tabs on the Right?",
-            informativeText: "At least one tab to the right still has a running process. If you close the tab the process will be killed."
+            informativeText: tabsToClose.compactMap { ($0.element.windowController as? BaseTerminalController)?.gusttyCloseWarning }.first
+                ?? "At least one tab to the right still has a running process. If you close the tab the process will be killed."
         ) {
             self.closeTabsOnTheRightImmediately()
         }
@@ -1437,7 +1638,11 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
     }
 
     @IBAction override func closeWindow(_ sender: Any?) {
-        guard let window = window else { return }
+        closeWindow(completion: {})
+    }
+
+    func closeWindow(completion: @escaping () -> Void) {
+        guard let window = window else { completion(); return }
 
         // We need to check all the windows in our tab group for confirmation
         // if we're closing the window. If we don't have a tabgroup for any
@@ -1450,23 +1655,26 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
             !confirmControllers.isEmpty
         else {
             closeWindowImmediately()
+            completion()
             return
         }
         if confirmControllers.count == 1 {
             // We call confirmClose on the proper controller so the alert is
             // attached to the window that needs confirmation.
-            confirmControllers[0].confirmClose(
-                messageText: "Close Window?",
-                informativeText: "All terminal sessions in this window will be terminated.",
-            ) {
-                self.closeWindowImmediately()
+            Task {
+                let response = await confirmControllers[0].confirmCloseAsync(
+                    messageText: "Close Window?",
+                    informativeText: confirmControllers[0].gusttyCloseWarning ?? "All terminal sessions in this window will be terminated.")
+                if [.OK, .alertFirstButtonReturn].contains(response) { closeWindowImmediately() }
+                completion()
             }
             return
         }
 
         Task {
+            defer { completion() }
             let alert = NSAlert.reviewWindowsAlert(
-                messageText: "You have \(confirmControllers.count) windows with running processes. Do you want to review these windows before closing?",
+                messageText: "You have \(confirmControllers.count) windows with running processes or unsaved changes. Do you want to review these windows before closing?",
                 terminateNowButtonTitle: "Close"
             )
             switch await alert.beginSheetModal(for: window) {
@@ -1484,7 +1692,7 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         for controller in controllers {
             let response = await controller.confirmCloseAsync(
                 messageText: "Close Window?",
-                informativeText: "All terminal sessions in this window will be terminated.",
+                informativeText: controller.gusttyCloseWarning ?? "All terminal sessions in this window will be terminated.",
             )
 
             if [.OK, .alertFirstButtonReturn].contains(response) {
@@ -1511,6 +1719,16 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
     // MARK: - TerminalViewDelegate
 
     override func focusedSurfaceDidChange(to: Ghostty.SurfaceView?) {
+        if let to, let layout = gusttyLayout {
+            guard to.isFirstResponder else { return }
+            layout.didFocus(to.id)
+        }
+        rememberFocusedSurface(to: to)
+    }
+
+    /// Update the tab's remembered terminal and subscriptions without requesting
+    /// keyboard focus. A transfer can remove its selection while it is hidden.
+    func rememberFocusedSurface(to: Ghostty.SurfaceView?) {
         super.focusedSurfaceDidChange(to: to)
 
         // We always cancel our event listener

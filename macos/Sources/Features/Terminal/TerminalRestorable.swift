@@ -58,7 +58,7 @@ extension TerminalRestorable {
 
 /// The state stored for terminal window restoration.
 final class TerminalRestorableState: TerminalRestorable {
-    static var version: Int { 7 }
+    static var version: Int { 8 }
     static var minimumVersion: Int { 5 }
 
     var focusedSurface: String? {
@@ -76,6 +76,7 @@ final class TerminalRestorableState: TerminalRestorable {
     var titleOverride: String? {
         internalState.titleOverride
     }
+    var gustty: GusttyWindowRestoration? { internalState.gustty }
 
     /// Internal State we use to perform unit tests
     ///
@@ -84,7 +85,7 @@ final class TerminalRestorableState: TerminalRestorable {
     /// we use an internal type to perform migration and tests
     private let internalState: InternalState<Ghostty.SurfaceView>
 
-    init(from controller: TerminalController) {
+    @MainActor init(from controller: TerminalController) {
         internalState = .init(from: controller)
     }
 
@@ -155,9 +156,11 @@ class TerminalWindowRestoration: NSObject, NSWindowRestoration {
         // can be found for events from libghostty. This uses the low-level
         // createWindow so that AppKit can place the window wherever it should
         // be.
+        let savedTabID = state.gustty?.tabID
         let c = TerminalController.init(
             appDelegate.ghostty,
-            withSurfaceTree: state.surfaceTree)
+            withSurfaceTree: state.surfaceTree,
+            tabID: savedTabID ?? UUID())
         guard let window = c.window else {
             completionHandler(nil, TerminalRestoreError.windowDidNotLoad)
             return

@@ -1,0 +1,939 @@
+{
+  "schema": 1,
+  "reviewed_inputs": {
+    "build.zig": "e1627882f9bb61cdafbc71a044d93674e37ab9260fe9a427ae0ce6affa499df7",
+    "build.zig.zon": "dc25d9cda0d2521c3d5aa2dfe993e9546efbe7f1a28a286feec6ad837f30c259",
+    "deps/packages.json": "f05bc0eefd5a95fdbc912b12f25974b8e1402d4fb486ffd927fe4ce809012ec7",
+    "macos/Ghostty.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved": "304bd9eb459d68f093b15b23790ae9c2f6bb4fabf55269fa90fb28fd52d2a7db",
+    "pkg/afl++/build.zig": "ecbbf9f644bd057ff7b4de272ce75f573d5253820192146a2db9a4f16815c0e6",
+    "pkg/afl++/build.zig.zon": "72054806bf2d77e23f6060d4fc18807a9ec2d1d5aa0dbe37cc139eed8e568181",
+    "pkg/android-ndk/build.zig": "414828ccb95873bdc86e9d6894fd2946e39cd452bc4e4cf248d33fcf3eee7e38",
+    "pkg/android-ndk/build.zig.zon": "5ffc22cbee45082cb8c14976dd5c6538530d6c28cd24014b9f426c6ccc3e70c0",
+    "pkg/apple-sdk/build.zig": "0708fe81c3c9a6cad7c52458d3920cd930477557d0adf35d455ef2cf991029bc",
+    "pkg/apple-sdk/build.zig.zon": "473c60330a7a4269a4a74575afcba2eb7fbb20592507eb7033e58629c89ab812",
+    "pkg/breakpad/build.zig": "e3a2bf1b8e796f1a9d4a1f32db0322a19d2fcead35809789df99a3c2855fb0f6",
+    "pkg/breakpad/build.zig.zon": "ea0f0b84ffb8e90a233fa996b8d424da4351b2dd00e3508a80bfeef6c7510c46",
+    "pkg/dcimgui/build.zig": "4bd350a51f308a76ec1622f708923a64b35b46476f3b5bf66a81feb1a882abca",
+    "pkg/dcimgui/build.zig.zon": "056cece46567b865aa194cfb09fe3d0c07ed7ab52b290e39da84e9f1d30aa5a0",
+    "pkg/fontconfig/build.zig": "b42f21b0852eca91e847fc8d13d121b35f503549a678674e35994446ca51ed3c",
+    "pkg/fontconfig/build.zig.zon": "bb3dd28842f401ff23403be2ed50bca5cd48d4aefe27a46f52f4da91e114fce1",
+    "pkg/freetype/build.zig": "985d79c516089b027a80159edf504361990ff6ad798d067b75df4c7d61e46337",
+    "pkg/freetype/build.zig.zon": "46ce4eb4a795e07ac2b89fd2a648fa23e651aedf940e28c9c4e57f9e0afce325",
+    "pkg/glslang/build.zig": "8fbc5ee7d0090cbd7108e1d194cbe62a7cdf2b6237ac27d9d0942a36ba87abff",
+    "pkg/glslang/build.zig.zon": "e96bca94611b932cb2106d2e4931d945688137049e11e052e36745cbab74ff65",
+    "pkg/gtk4-layer-shell/build.zig": "e58cf0fcba85a2b8fd8ad06dd8b1ea23b0e26fda4629a55282f65f06458026a4",
+    "pkg/gtk4-layer-shell/build.zig.zon": "4266aea96d971139a5582137eaf791a02fb752d06b1eb10d6f08b4e4536b16bb",
+    "pkg/harfbuzz/build.zig": "12ebc081b596b3f3c55886e8b9ea2f07e4193f34a0498c339855ded7f0b9dd65",
+    "pkg/harfbuzz/build.zig.zon": "44a91d0e5b1dde44f39bd5b76ce19ec2edb82160cf4a889f1a6d378c990274a8",
+    "pkg/highway/build.zig": "03919daa4ba09593f45759d4aec579e137a971805a2d7ecebe39b6fc61c988f1",
+    "pkg/highway/build.zig.zon": "329b4bfe1b0b5183fe6933f27e6375240623581f5603b3332a68f742d6472d72",
+    "pkg/libintl/build.zig": "06a041149c20696b44a6a5256f5dbbc95d5e79a7ee5fd8a3e66b1d13674f03db",
+    "pkg/libintl/build.zig.zon": "63c216f3e46c96a41f791f59ab86194acf270d758aec4cc2248e8d604f7e1084",
+    "pkg/libpng/build.zig": "0590437cc1710fe4b3a75071c826cfae5679ce0e18b6d012012ed2e2c935e3d0",
+    "pkg/libpng/build.zig.zon": "4546494e09ee5459dca7caf363521545d96aaff65d07d84ab22b74ee80a9e4de",
+    "pkg/libxml2/build.zig": "2aeb6e0ef3be37de489c83430eb6d295cf40ebb9d13102b37da77ab793c0f078",
+    "pkg/libxml2/build.zig.zon": "2d9ad897f7942d2ba4079a4d9e724afdb9fb4c73740deed3e78edd3c96cd7703",
+    "pkg/macos/build.zig": "5722c09a4dcc0cdb699feb26de4793e4d370b70482ac6da9943b28949af92e72",
+    "pkg/macos/build.zig.zon": "d9d9f1c74b7ddfdd40a4dfa1cf797e95b1e994bb1d21886d9e4535c03ddf5905",
+    "pkg/oniguruma/build.zig": "8cfc67c2391201373947a75cf0e5b06edee3067bf7cc1dca231924ff9bb4cd9c",
+    "pkg/oniguruma/build.zig.zon": "bc851cd6de7c55484822ee8eb45651885717940bc66c5d1a7a3150f0803f91af",
+    "pkg/opengl/build.zig": "1f28fb5ed13205d3ae22034fdd1c6bb9ffa060eaeb1b9f6c1c0e5cf532e382ec",
+    "pkg/opengl/build.zig.zon": "d464777e9b1a012fe08d9b2b78609054b4d9d0355e0b6b72493b2f5e7303b030",
+    "pkg/sentry/build.zig": "6700f1f8c191013a4555f67ffa4b15854b78e1dcf0e69eaea6b62b8c49bc2f97",
+    "pkg/sentry/build.zig.zon": "b886bca5ec8f6cf6bfcc708d73d2916e09b4cf87f9fcc11c67b40693d522707a",
+    "pkg/simdutf/build.zig": "ee03def8b52acc624b79895f2e11e161dd803476f8c87305966e27858fbaf8fb",
+    "pkg/simdutf/build.zig.zon": "7e629fb3d3e44acb066c59284cc9290a26c0e8a93f3c4d1ad956e241fc3b0da7",
+    "pkg/spirv-cross/build.zig": "4f88259012913f5f35a2f3387a80de8526a49c85e990b44b43a1891190d9bac6",
+    "pkg/spirv-cross/build.zig.zon": "d621b343a61d048b9bcdec6c2d55f67adbd769af8056574d56d105f8d1efe97c",
+    "pkg/translate-c/build.zig": "b49fc37538b62d3e90c9551b3895978f771c1f2b7f8d5d18ddcb4772d6af0771",
+    "pkg/translate-c/build.zig.zon": "0baab88083e329b4592831ec98094a5bbe8e881a220bf7717d8c727e50367851",
+    "pkg/wuffs/build.zig": "f2a1d207eccc4e8e42528044eb8c02c2e941671e6ed41c903275d88e2e2ea8e8",
+    "pkg/wuffs/build.zig.zon": "b18c8951c31ed7f57a22ae5c038d62ce351fb2419c3214628cffc66fb0f0a224",
+    "pkg/zlib/build.zig": "69846b6b17251936d69f08391d33929e00666cd46f8fdf7d85f1f73059bc57c0",
+    "pkg/zlib/build.zig.zon": "c29768c0913eab0f7f25c000c77b8f8ef92b423a9744bf656445e9e902c12f81",
+    "src/build/CombineArchivesStep.zig": "925509da7e4cc4fe28d980ad89da792b33ed6b970296a2f775bdb10f1bd8b6e0",
+    "src/build/Config.zig": "e4d55b44b10fd55684844c912a66f18d33a99c8b954a4941c51d28e559b79ec4",
+    "src/build/GhosttyBench.zig": "3927c4ee7a544621da6645f7f728b8c71f0744953c4bde15417b79dd02f2abfd",
+    "src/build/GhosttyDist.zig": "dc2f34c9af12d1e9e93d9eabe28cfbe81744d021d7d774139a4e8099a6fd3318",
+    "src/build/GhosttyDocs.zig": "707a6bf80f0ba3b70b7377f164dc630330a83444daf6302d17bfc77d43630ac8",
+    "src/build/GhosttyExe.zig": "5f11e87f40821bc1e3b6c6831bc67278b7565c10c5ed1ff3246aa59d7bbeb03b",
+    "src/build/GhosttyFrameData.zig": "1656f04f0c3cb4ad71dc6cdae414dbedaa44b65bb788398d3da55c63aed8f1e0",
+    "src/build/GhosttyI18n.zig": "e6c82de6ca2323b45b74bef0817a42a0f8b8729a16fad7847b10fd1d805096ac",
+    "src/build/GhosttyLib.zig": "47269f2abd1625ddb03918af229934f0aaf608d85dfe78807dae438ad5e90aa1",
+    "src/build/GhosttyLibVt.zig": "23d889dbc2320dbf40740cc1809cf8911bd2fe331afbba3892d2da3c46f6dad2",
+    "src/build/GhosttyPkgConfig.zig": "d2d10f8b15d89620365dc7175211bade1a78ba8ffb692322ae2977850b5707cf",
+    "src/build/GhosttyResources.zig": "5194600efb1b0130b70f579773b4d6ea59ba0ae8f64d7c462ae9fb7fa1c2fa9a",
+    "src/build/GhosttyWebdata.zig": "64d3cc17e4348d71085c7530baeb750525c9f46d3700a120d14270b2346d1168",
+    "src/build/GhosttyXCFramework.zig": "dfc308049d7ed12e225a09310ca502650765de15ef537bac292c83117b859849",
+    "src/build/GhosttyXcodebuild.zig": "53f240711833c0551abf43595c9fb606d3f1bd13d90499f5ac5418e4333b895f",
+    "src/build/GhosttyZig.zig": "9fe5ceb141f0748289094bb297d33e6fad9d319fc2a9db5f69366851f4d49907",
+    "src/build/GitVersion.zig": "a1db18186245f98564e99a373aefa4b4ce3c596cf5bac05f1076d802a6193989",
+    "src/build/HelpStrings.zig": "b2a0da596538ed591dfd8c4d32a68f1d8d4a3d05f5b9a7ea3d9e711bc2340b1c",
+    "src/build/InstallDirs.zig": "b42746087ba30b3983cbf9720d7bf2192e914477b2a8011594c91fe451c2473d",
+    "src/build/LibVtPackages.zig": "c94124ba86b82772481ae66539956ab3a0522987e14d92e2a150e09ede9ecc80",
+    "src/build/LibsystemOverrideStep.zig": "cd2e01f93c5e62eb6d857bf933186226ff7a0816f458a14384faf19117c1e345",
+    "src/build/LibtoolStep.zig": "0236983b8c58c7e4f354acb871c0a8615eaf38bef951bdc50e96a006e8784f68",
+    "src/build/LipoStep.zig": "ed7565d9548ace72aa31ded21f065f8ebb5c59d7365dd600e33885f711fe4ec3",
+    "src/build/MetallibStep.zig": "231861faa7759fda638f62f1ba0addaabe85ba86a54021b82967721d8ab9409e",
+    "src/build/SharedDeps.zig": "2e319bcc05cce3d34bf4913bb496f9f1bcd573d63bd8259b9279f40bb652dda0",
+    "src/build/UnicodeTables.zig": "6b5bd041bc11ace2ed9e69c6574ca28c431c70edee57e8496aa1dd76ec90a142",
+    "src/build/XCFrameworkStep.zig": "a12affb779174dde3d95259f4e5119e7db3d979084944fd8e701816c0b87eb2a",
+    "src/build/c_deps.zig": "85e2284056496219c7fd3cda9f4bfa40c83c1fe58235378c16e9d556100f9193",
+    "src/build/cmake_package_config.zig": "e4744191cf6bc116a9b6e52c7079c5cecf60f91ab5123e915340e49a36857bb8",
+    "src/build/combine_archives.zig": "a66bb771d9d26c55fe11c558524564f331c538558c08f0c9ca9f9a7d26332e8a",
+    "src/build/configure_file.zig": "493de9eb1a5cb952b4c87fb50b78f430f0cb46110368e1ccfd830e91e559993a",
+    "src/build/dist_deps.zig": "41de041f1d1d7e70fb6a2725dcb0a8ced798804f38b3d3c4d6576317185e61bb",
+    "src/build/gtk.zig": "37af1ad6d6e41861c8c32e9fad22e0ae42a19c7527ef69c84d8d329427c7e266",
+    "src/build/main.zig": "7c7cd2ecb19fbfc0f3ec60afda38c75cfe0b610f09a4ec6ef7b72819536631fc",
+    "src/build/test_runner.zig": "184f63eb935fece6042f633da6070464ec9bbbc4b129c9d53be6c9ddd8983eaf",
+    "src/build/uucode_config.zig": "6f8f2458d29d63944606fb6fdd3c390c62470f911d24fa731e9aecd8e9329e1a",
+    "src/build/wasm_patch_growable_table.zig": "0b28288a15e61b83f2f592a30a52b13a0be0bab0f1c68a2b06ed2a2f4394ae7c",
+    "src/build/xcframework.zig": "e16f8edd547b2f09cf5771781f578a66a73cee70b4a7ad8d45a04d4648b7f123",
+    "src/build/zig.zig": "7bee503f3daaf9ac48cc57b2366d2b333e915bf7264f33c72c9b51a4ff77568b",
+    "src/font/embedded.zig": "9525dea377ddc2b9d4ada72846c046dc86d42eb6ab0580202349f3cc1ac9bc33"
+  },
+  "components": [
+    {
+      "name": "Ghostty",
+      "source": {
+        "repo_path": "LICENSE"
+      },
+      "note": "Gustty is a fork of Ghostty. The original MIT notice is retained.",
+      "notices": [
+        {
+          "path": "notices/Ghostty/LICENSE",
+          "sha256": "386211873e5b7a02f663ae4d7adf96285999f91608f8f9f31fecfd0f4095e6f1",
+          "origin": {
+            "repo_path": "LICENSE"
+          }
+        }
+      ]
+    },
+    {
+      "name": "libxev",
+      "source": {
+        "zig_hash": "libxev-0.0.0-86vtc8QQFACz0sVc7U-VDiDIgH-XfBuEY5JpABLjHNpn",
+        "url": "https://deps.files.ghostty.org/libxev-819ffa180ca20e31c7eded74e2e1aceb1eab557f.tar.gz"
+      },
+      "note": "",
+      "notices": [
+        {
+          "path": "notices/libxev/LICENSE",
+          "sha256": "fcd26bcead569a910dd778cb864e027683498ca414e15db1694a5893eee1b835",
+          "origin": {
+            "package_path": "LICENSE"
+          }
+        }
+      ]
+    },
+    {
+      "name": "vaxis",
+      "source": {
+        "zig_hash": "vaxis-0.6.0-BWNV_LoTDQCQSGhvBbu_-fOf3I2P3TIiGaUzCDniO12E",
+        "url": "https://deps.files.ghostty.org/vaxis-0620b34e091deaa6f64608922be3814147128dfb.tar.gz"
+      },
+      "note": "",
+      "notices": [
+        {
+          "path": "notices/vaxis/LICENSE",
+          "sha256": "cca4ffa6a45c0b17d3e9840b4cbe5be1e76ab84fda69850e0cb3f117729eeeea",
+          "origin": {
+            "package_path": "LICENSE"
+          }
+        }
+      ]
+    },
+    {
+      "name": "zigimg",
+      "source": {
+        "zig_hash": "zigimg-0.1.0-8_eo2sBLGACBebrhQZUwRliZNSUyDn6szp99eip_6-Rw",
+        "url": "https://deps.files.ghostty.org/zigimg-734fa919fb15b7917d4eb124f53600348f4ffa30.tar.gz"
+      },
+      "note": "",
+      "notices": [
+        {
+          "path": "notices/zigimg/LICENSE",
+          "sha256": "57d0bd32e00043f6387cc7b86ed351f10c190a3d6266bbfa3fa21a1c3200e48f",
+          "origin": {
+            "package_path": "LICENSE"
+          }
+        }
+      ]
+    },
+    {
+      "name": "zig_objc",
+      "source": {
+        "zig_hash": "zig_objc-0.0.0-Ir_Sp_4tAQDXtPi51nW_jD9LOEzBvU9lofwO9Pzi6IB4",
+        "url": "https://deps.files.ghostty.org/zig_objc-3352c12a868f8787ab71bf2ca6eab9fcfb635c52.tar.gz"
+      },
+      "note": "",
+      "notices": [
+        {
+          "path": "notices/zig_objc/LICENSE",
+          "sha256": "fcd26bcead569a910dd778cb864e027683498ca414e15db1694a5893eee1b835",
+          "origin": {
+            "package_path": "LICENSE"
+          }
+        }
+      ]
+    },
+    {
+      "name": "zf",
+      "source": {
+        "zig_hash": "zf-0.11.0-OIRy8XCRAAB6FiMwIrtD6FqlagnFwpI6YyOu7bXeYH5J",
+        "url": "https://deps.files.ghostty.org/zf-87153bb86b75d21fbac897b738f316d449f5d0c9.tar.gz"
+      },
+      "note": "",
+      "notices": [
+        {
+          "path": "notices/zf/LICENSE",
+          "sha256": "0629000344ad0dc3c6e0e4c1b0c4a5cacf090e17d56e8bc5272705e3d35b7def",
+          "origin": {
+            "package_path": "LICENSE"
+          }
+        }
+      ]
+    },
+    {
+      "name": "oniguruma",
+      "source": {
+        "zig_hash": "N-V-__8AAHjwMQDBXnLq3Q2QhaivE0kE2aD138vtX2Bq1g7c",
+        "url": "https://deps.files.ghostty.org/oniguruma-1220c15e72eadd0d9085a8af134904d9a0f5dfcbed5f606ad60edc60ebeccd9706bb.tar.gz"
+      },
+      "note": "",
+      "notices": [
+        {
+          "path": "notices/oniguruma/COPYING",
+          "sha256": "70ba5469ea0bab6e18a32d7009068f996503168d27be57747e08da34337ff26f",
+          "origin": {
+            "package_path": "COPYING"
+          }
+        }
+      ]
+    },
+    {
+      "name": "libpng",
+      "source": {
+        "zig_hash": "N-V-__8AAJrvXQCqAT8Mg9o_tk6m0yf5Fz-gCNEOKLyTSerD",
+        "url": "https://deps.files.ghostty.org/libpng-1220aa013f0c83da3fb64ea6d327f9173fa008d10e28bc9349eac3463457723b1c66.tar.gz"
+      },
+      "note": "",
+      "notices": [
+        {
+          "path": "notices/libpng/LICENSE",
+          "sha256": "7317e078e2d3b5d7ba5a6159e650945153262b44b76f6700f8e9edb261c5143e",
+          "origin": {
+            "package_path": "LICENSE"
+          }
+        }
+      ]
+    },
+    {
+      "name": "zlib",
+      "source": {
+        "zig_hash": "N-V-__8AAB0eQwD-0MdOEBmz7intriBReIsIDNlukNVoNu6o",
+        "url": "https://deps.files.ghostty.org/zlib-1220fed0c74e1019b3ee29edae2051788b080cd96e90d56836eea857b0b966742efb.tar.gz"
+      },
+      "note": "",
+      "notices": [
+        {
+          "path": "notices/zlib/LICENSE",
+          "sha256": "845efc77857d485d91fb3e0b884aaa929368c717ae8186b66fe1ed2495753243",
+          "origin": {
+            "package_path": "LICENSE"
+          }
+        }
+      ]
+    },
+    {
+      "name": "harfbuzz",
+      "source": {
+        "zig_hash": "N-V-__8AAG02ugUcWec-Ndp-i7JTsJ0dgF8nnJRUInkGLG7G",
+        "url": "https://deps.files.ghostty.org/harfbuzz-11.0.0.tar.xz"
+      },
+      "note": "",
+      "notices": [
+        {
+          "path": "notices/harfbuzz/COPYING",
+          "sha256": "ba8f810f2455c2f08e2d56bb49b72f37fcf68f1f4fade38977cfd7372050ad64",
+          "origin": {
+            "package_path": "COPYING"
+          }
+        },
+        {
+          "path": "notices/harfbuzz/src--ms-use--COPYING",
+          "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+          "origin": {
+            "package_path": "src/ms-use/COPYING"
+          }
+        }
+      ]
+    },
+    {
+      "name": "highway",
+      "source": {
+        "zig_hash": "N-V-__8AAGmZhABbsPJLfbqrh6JTHsXhY6qCaLAQyx25e0XE",
+        "url": "https://deps.files.ghostty.org/highway-66486a10623fa0d72fe91260f96c892e41aceb06.tar.gz"
+      },
+      "note": "",
+      "notices": [
+        {
+          "path": "notices/highway/LICENSE",
+          "sha256": "43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1",
+          "origin": {
+            "package_path": "LICENSE"
+          }
+        },
+        {
+          "path": "notices/highway/LICENSE-BSD3",
+          "sha256": "d25e82e26acd42ca3ccc9993622631163425b869b9e16284226d534cff6470f2",
+          "origin": {
+            "package_path": "LICENSE-BSD3"
+          }
+        }
+      ]
+    },
+    {
+      "name": "wuffs",
+      "source": {
+        "zig_hash": "N-V-__8AAP5JWgCGP_AD0teWpa4krRvE9VPZzvviGdbmN4jI",
+        "url": "https://deps.files.ghostty.org/wuffs-7411f488fe2e2c205c3d3b3d28638b7356522930.tar.gz"
+      },
+      "note": "",
+      "notices": [
+        {
+          "path": "notices/wuffs/LICENSE",
+          "sha256": "f8ac2c75e7f629a87565c80d61ff9fe5aa15cdea0bda997d52a4dc13fdbd19cb",
+          "origin": {
+            "package_path": "LICENSE"
+          }
+        },
+        {
+          "path": "notices/wuffs/LICENSE-APACHE",
+          "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+          "origin": {
+            "package_path": "LICENSE-APACHE"
+          }
+        },
+        {
+          "path": "notices/wuffs/LICENSE-MIT",
+          "sha256": "bb811a4b485eac3caeb8bdc58bbafb355fbcb6116010a7ea9179e5c70b0bc878",
+          "origin": {
+            "package_path": "LICENSE-MIT"
+          }
+        }
+      ]
+    },
+    {
+      "name": "spirv_cross",
+      "source": {
+        "zig_hash": "N-V-__8AANb6pwD7O1WG6L5nvD_rNMvnSc9Cpg1ijSlTYywv",
+        "url": "https://deps.files.ghostty.org/spirv_cross-1220fb3b5586e8be67bc3feb34cbe749cf42a60d628d2953632c2f8141302748c8da.tar.gz"
+      },
+      "note": "",
+      "notices": [
+        {
+          "path": "notices/spirv_cross/LICENSE",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "origin": {
+            "package_path": "LICENSE"
+          }
+        }
+      ]
+    },
+    {
+      "name": "glslang",
+      "source": {
+        "zig_hash": "N-V-__8AABzkUgISeKGgXAzgtutgJsZc0-kkeqBBscJgMkvy",
+        "url": "https://deps.files.ghostty.org/glslang-12201278a1a05c0ce0b6eb6026c65cd3e9247aa041b1c260324bf29cee559dd23ba1.tar.gz"
+      },
+      "note": "",
+      "notices": [
+        {
+          "path": "notices/glslang/LICENSE.txt",
+          "sha256": "adb783e734e906d1f46db5df29991dbde84bdb0ceab502ac2febb44fe3c2b5f4",
+          "origin": {
+            "package_path": "LICENSE.txt"
+          }
+        }
+      ]
+    },
+    {
+      "name": "jetbrains_mono",
+      "source": {
+        "zig_hash": "N-V-__8AAIC5lwAVPJJzxnCAahSvZTIlG-HhtOvnM1uh-66x",
+        "url": "https://deps.files.ghostty.org/JetBrainsMono-2.304.tar.gz"
+      },
+      "note": "",
+      "notices": [
+        {
+          "path": "notices/jetbrains_mono/OFL.txt",
+          "sha256": "30f0c136e3c88e422d0791acd97238870f9054a9729bc34cf2ff0d4ed8cac4ad",
+          "origin": {
+            "package_path": "OFL.txt"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nerd_fonts_symbols_only",
+      "source": {
+        "zig_hash": "N-V-__8AAMVLTABmYkLqhZPLXnMl-KyN38R8UVYqGrxqO26s",
+        "url": "https://deps.files.ghostty.org/NerdFontsSymbolsOnly-3.4.0.tar.gz"
+      },
+      "note": "",
+      "notices": [
+        {
+          "path": "notices/nerd_fonts_symbols_only/LICENSE",
+          "sha256": "84a7a98c82140fb12c37fe42b93805baa16024cb3e5acc599b7ffe612c55d847",
+          "origin": {
+            "package_path": "LICENSE"
+          }
+        }
+      ]
+    },
+    {
+      "name": "aro",
+      "source": {
+        "zig_hash": "aro-0.0.0-JSD1QtuBNwCASyBtNF3pqTl_W3oAJQGEVyFAtrBSE_Pa",
+        "url": "https://deps.files.ghostty.org/aro-d0c8c4d9c55daa7ef6e40cf0f630a5b5e900989b.tar.gz"
+      },
+      "note": "Build tooling; included for completeness.",
+      "notices": [
+        {
+          "path": "notices/aro/LICENSE",
+          "sha256": "0dd70fe17c4cffeba2c47f45af831acf5b83a063d2f561e4495740c162b663ac",
+          "origin": {
+            "package_path": "LICENSE"
+          }
+        },
+        {
+          "path": "notices/aro/LICENSE-UNICODE",
+          "sha256": "361d7912957842f2ce61c774b14afba41ae91df84882982e6f7e749e01c07c91",
+          "origin": {
+            "package_path": "LICENSE-UNICODE"
+          }
+        }
+      ]
+    },
+    {
+      "name": "translate_c",
+      "source": {
+        "zig_hash": "translate_c-2.0.0-Q_BUWltOBwBYABF84EUL208pIFeUIwbBs29FmVBaafN5",
+        "url": "https://deps.files.ghostty.org/translate_c-02ff0c523fb92a38939b04d0145c4a9602a74d56.tar.gz"
+      },
+      "note": "",
+      "notices": [
+        {
+          "path": "notices/translate_c/LICENSE",
+          "sha256": "5c537d6853e005298a285d508cff9ac7192cea23576c840d485b2b586a7ff177",
+          "origin": {
+            "package_path": "LICENSE"
+          }
+        }
+      ]
+    },
+    {
+      "name": "z2d",
+      "source": {
+        "zig_hash": "z2d-0.13.2-j5P_HkkVFAAtOSQPRTS7wbZLbYs7oETRn7nUKSUwDjM_",
+        "url": "https://deps.files.ghostty.org/z2d-8787d71bac42d9aab00428ccb37a4fd453418761.tar.gz"
+      },
+      "note": "MPL 2.0, with Cairo/Pixman notices. Matching source is supplied in the release source bundle described above.",
+      "notices": [
+        {
+          "path": "notices/z2d/LICENSE",
+          "sha256": "c3c0b845181a67c2f926485299855769afa675bc90b18904c3087ae884cb1873",
+          "origin": {
+            "package_path": "LICENSE"
+          }
+        },
+        {
+          "path": "notices/z2d/COPYING",
+          "sha256": "d8d2562a7cb68ffdfe91fc66af1ed4a8a4e272aa4ab59bea7451ba34b9aba3d4",
+          "origin": {
+            "package_path": "COPYING"
+          }
+        }
+      ]
+    },
+    {
+      "name": "gettext",
+      "source": {
+        "zig_hash": "N-V-__8AADcZkgn4cMhTUpIz6mShCKyqqB-NBtf_S2bHaTC-",
+        "url": "https://deps.files.ghostty.org/gettext-0.24.tar.gz"
+      },
+      "note": "Gustty statically links libintl under LGPL 2.1 or later. The corresponding gettext source, Ghostty build adaptations, and instructions for modifying and relinking it accompany binary releases. The GPL-covered gettext command-line tools are not linked into Gustty.",
+      "notices": [
+        {
+          "path": "notices/gettext/gettext-runtime--COPYING",
+          "sha256": "7ef2cdfe58e0c0460657b6598b49af29d4e03c1e41cbaf0e1da1eb8ad74b95d0",
+          "origin": {
+            "package_path": "gettext-runtime/COPYING"
+          }
+        },
+        {
+          "path": "notices/gettext/gettext-runtime--intl--COPYING.LIB",
+          "sha256": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95",
+          "origin": {
+            "package_path": "gettext-runtime/intl/COPYING.LIB"
+          }
+        },
+        {
+          "path": "notices/gettext/gettext-runtime--intl--bindtextdom.c.txt",
+          "sha256": "980e856d722c4ad8647ff9f9b6fd89bc657ff0de64bdea183a616d8a57664bdc",
+          "origin": {
+            "package_path": "gettext-runtime/intl/bindtextdom.c",
+            "excerpt": "License comment; full source included in the source distribution."
+          }
+        },
+        {
+          "path": "notices/gettext/gettext-runtime--intl--gnulib-lib--localename.c.txt",
+          "sha256": "70a7ea0e4bcb2ceda41fb05ef5956ae48bc9b7967a3c643c0a4b192a05f98084",
+          "origin": {
+            "package_path": "gettext-runtime/intl/gnulib-lib/localename.c",
+            "excerpt": "License comment; full source included in the source distribution."
+          }
+        }
+      ]
+    },
+    {
+      "name": "freetype",
+      "source": {
+        "zig_hash": "N-V-__8AAKLKpwC4H27Ps_0iL3bPkQb-z6ZVSrB-x_3EEkub",
+        "url": "https://deps.files.ghostty.org/freetype-1220b81f6ecfb3fd222f76cf9106fecfa6554ab07ec7fdc4124b9bb063ae2adf969d.tar.gz"
+      },
+      "note": "Used under the FreeType License. Portions of this software are copyright \u00a9 1996\u20132023 The FreeType Project (www.freetype.org). All rights reserved.",
+      "notices": [
+        {
+          "path": "notices/freetype/LICENSE.TXT",
+          "sha256": "2e3bbb7d7c5c396368dd0853a790ec29ce5b8647163dde42a0493fb0d6556b2b",
+          "origin": {
+            "package_path": "LICENSE.TXT"
+          }
+        },
+        {
+          "path": "notices/freetype/docs--FTL.TXT",
+          "sha256": "08c135755dd589039470f1fdbb400daaabaaa50d0b366d19cebff4d22986baa1",
+          "origin": {
+            "package_path": "docs/FTL.TXT"
+          }
+        },
+        {
+          "path": "notices/freetype/src--bdf--README",
+          "sha256": "7984455e7e5a9faba3797c8bf095fbe10cc846316b7320aff8c58402e22b82fe",
+          "origin": {
+            "package_path": "src/bdf/README"
+          }
+        },
+        {
+          "path": "notices/freetype/src--pcf--README",
+          "sha256": "18d9782898d9eac04476e2f744678137b2a889689ed3e923e052fc396a86f86b",
+          "origin": {
+            "package_path": "src/pcf/README"
+          }
+        },
+        {
+          "path": "notices/freetype/src--base--fthash.c.txt",
+          "sha256": "5285d96f6aa3188193d5fbefd8710ed6a46af185e0a43817c17acee5f4b1ab3d",
+          "origin": {
+            "package_path": "src/base/fthash.c",
+            "excerpt": "License comment; full source included in the source distribution."
+          }
+        },
+        {
+          "path": "notices/freetype/src--gzip--zlib.h.txt",
+          "sha256": "ab234c46f13c0dd02f494a713ecb48b20afd435aa6d0b3418da7686b5b7fcdfe",
+          "origin": {
+            "package_path": "src/gzip/zlib.h",
+            "excerpt": "License comment; full source included in the source distribution."
+          }
+        },
+        {
+          "path": "notices/freetype/src--autofit--ft-hb.c.txt",
+          "sha256": "9eb9395c70e884f61081775892fae5949ad7762461bea5753dc5478b0c080302",
+          "origin": {
+            "package_path": "src/autofit/ft-hb.c",
+            "excerpt": "License comment; full source included in the source distribution."
+          }
+        }
+      ]
+    },
+    {
+      "name": "imgui",
+      "source": {
+        "zig_hash": "N-V-__8AAEbOfQBnvcFcCX2W5z7tDaN8vaNZGamEQtNOe0UI",
+        "url": "https://deps.files.ghostty.org/N-V-__8AAEbOfQBnvcFcCX2W5z7tDaN8vaNZGamEQtNOe0UI.tar.gz"
+      },
+      "note": "Includes stb_rect_pack, stb_truetype and stb_textedit; their shared Sean Barrett notice is included.",
+      "notices": [
+        {
+          "path": "notices/imgui/LICENSE.txt",
+          "sha256": "c80c5789748d955c4a650562baa0d750494e2c7128c2ca66aaebe2e3c4e198bf",
+          "origin": {
+            "package_path": "LICENSE.txt"
+          }
+        },
+        {
+          "path": "notices/imgui/imstb_rectpack.h.txt",
+          "sha256": "7587efcca32db8f95bf5860dea6dfa4be410ee723e1964db3689c8ddf2a2e4a9",
+          "origin": {
+            "package_path": "imstb_rectpack.h",
+            "excerpt": "License comment; full source included in the source distribution."
+          }
+        }
+      ]
+    },
+    {
+      "name": "sentry",
+      "source": {
+        "zig_hash": "N-V-__8AAPlZGwBEa-gxrcypGBZ2R8Bse4JYSfo_ul8i2jlG",
+        "url": "https://deps.files.ghostty.org/sentry-1220446be831adcca918167647c06c7b825849fa3fba5f22da394667974537a9c77e.tar.gz"
+      },
+      "note": "",
+      "notices": [
+        {
+          "path": "notices/sentry/LICENSE",
+          "sha256": "5ef07a3d95f1f779c1597c0fbaecbb7ba242128ff0587ed1e3214c7ac6154523",
+          "origin": {
+            "package_path": "LICENSE"
+          }
+        },
+        {
+          "path": "notices/sentry/vendor--jsmn.h.txt",
+          "sha256": "d3d192df444cbe8abdaf824a246e15c2dfe41943b5ddfb13daab8469172362fe",
+          "origin": {
+            "package_path": "vendor/jsmn.h",
+            "excerpt": "License comment; full source included in the source distribution."
+          }
+        },
+        {
+          "path": "notices/sentry/vendor--mpack.h.txt",
+          "sha256": "77b18381676247514ab99143905303a1cbc2daa1705f3043fc6f2915187cd868",
+          "origin": {
+            "package_path": "vendor/mpack.h",
+            "excerpt": "License comment; full source included in the source distribution."
+          }
+        },
+        {
+          "path": "notices/sentry/vendor--stb_sprintf.h.txt",
+          "sha256": "7587efcca32db8f95bf5860dea6dfa4be410ee723e1964db3689c8ddf2a2e4a9",
+          "origin": {
+            "package_path": "vendor/stb_sprintf.h",
+            "excerpt": "License comment; full source included in the source distribution."
+          }
+        }
+      ]
+    },
+    {
+      "name": "breakpad",
+      "source": {
+        "zig_hash": "N-V-__8AALw2uwF_03u4JRkZwRLc3Y9hakkYV7NKRR9-RIZJ",
+        "url": "https://deps.files.ghostty.org/breakpad-b99f444ba5f6b98cac261cbb391d8766b34a5918.tar.gz"
+      },
+      "note": "Includes upstream\u2019s consolidated notices; some cover components used only on other platforms.",
+      "notices": [
+        {
+          "path": "notices/breakpad/LICENSE",
+          "sha256": "69b3d80c19a460e09716910d54d1ada5d800716e2b73751bebac44352590f646",
+          "origin": {
+            "package_path": "LICENSE"
+          }
+        },
+        {
+          "path": "notices/breakpad/src--third_party--curl--COPYING",
+          "sha256": "4d03f91b94e0db3bdc9ddaf0060dd41cc94a2096094fbc1417713a2f059658c7",
+          "origin": {
+            "package_path": "src/third_party/curl/COPYING"
+          }
+        },
+        {
+          "path": "notices/breakpad/src--third_party--libdisasm--LICENSE",
+          "sha256": "d8eaba95b8d03c5912da9b5823de2c920e84a993133039a22fc8100f9edb33a1",
+          "origin": {
+            "package_path": "src/third_party/libdisasm/LICENSE"
+          }
+        },
+        {
+          "path": "notices/breakpad/src--third_party--musl--COPYRIGHT",
+          "sha256": "70ca142d257e2690a1f8eda8a296e64a6d1b16d8aee6784f8ddcf67f3163635d",
+          "origin": {
+            "package_path": "src/third_party/musl/COPYRIGHT"
+          }
+        }
+      ]
+    },
+    {
+      "name": "uucode",
+      "source": {
+        "zig_hash": "uucode-0.2.0-ZZjBPm6FVgBcY-79AHV8ckQj86z0JwOyVyj89VeZrEiv",
+        "url": "https://deps.files.ghostty.org/uucode-1fb73433bba5d93366c57f23ff2e9d7939746500.tar.gz"
+      },
+      "note": "",
+      "notices": [
+        {
+          "path": "notices/uucode/LICENSE.md",
+          "sha256": "312e901e142be2477b4ca859e9311f9e3f80d33372991759b7921c1893605f33",
+          "origin": {
+            "package_path": "LICENSE.md"
+          }
+        },
+        {
+          "path": "notices/uucode/LICENSE_unicode",
+          "sha256": "1eda5a3b026870c737b22e8bcd4954338612c790db688242e003f41a4fa95175",
+          "origin": {
+            "url": "https://raw.githubusercontent.com/jacobsandlund/uucode/1fb73433bba5d93366c57f23ff2e9d7939746500/licenses/LICENSE_unicode"
+          }
+        },
+        {
+          "path": "notices/uucode/LICENSE_Bjoern_Hoehrmann",
+          "sha256": "de219cece932aad5a817bf763393d8d149d378a15d2ad5320e3331eac07626dd",
+          "origin": {
+            "url": "https://raw.githubusercontent.com/jacobsandlund/uucode/1fb73433bba5d93366c57f23ff2e9d7939746500/licenses/LICENSE_Bjoern_Hoehrmann"
+          }
+        }
+      ]
+    },
+    {
+      "name": "bindings",
+      "source": {
+        "zig_hash": "N-V-__8AANT61wB--nJ95Gj_ctmzAtcjloZ__hRqNw5lC1Kr",
+        "url": "https://deps.files.ghostty.org/DearBindings_v0.17_ImGui_v1.92.5-docking.tar.gz"
+      },
+      "note": "",
+      "notices": [
+        {
+          "path": "notices/bindings/LICENSE.txt",
+          "sha256": "b08fd9947ec127fd7785801cac8b1eea2ab4282008cdaae8e50331d870f30d0d",
+          "origin": {
+            "url": "https://raw.githubusercontent.com/dearimgui/dear_bindings/v0.17/LICENSE.txt"
+          }
+        }
+      ]
+    },
+    {
+      "name": "iterm2_themes",
+      "source": {
+        "zig_hash": "N-V-__8AAOKfBgBcBqShv-jh_C8RXUqrDNKgVeJTe4ZiQROr",
+        "url": "https://deps.files.ghostty.org/ghostty-themes-release-20261116-150709-494b809.tgz"
+      },
+      "note": "The collection license does not replace individual theme authors\u2019 licenses. Theme attribution comments are retained in the bundled theme files and reproduced below.",
+      "notices": [
+        {
+          "path": "notices/iterm2_themes/LICENSE",
+          "sha256": "2373168614b527494dff99eb393024608216db79f687d58bad420f6c1e0ad192",
+          "origin": {
+            "url": "https://raw.githubusercontent.com/mbadolato/iTerm2-Color-Schemes/494b809/LICENSE"
+          }
+        },
+        {
+          "path": "notices/iterm2_themes/Theme-comments.txt",
+          "sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+          "origin": {
+            "package_path": "*",
+            "excerpt": "Comment lines from the shipped theme files."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Sparkle",
+      "source": {
+        "url": "https://github.com/sparkle-project/Sparkle",
+        "revision": "ac2def288cbff5cfc7df3ffef6abdf45b72bcb0a",
+        "version": "2.9.6"
+      },
+      "note": "The framework is bundled even when automatic updates are disabled. Includes Sparkle\u2019s embedded-component notices.",
+      "notices": [
+        {
+          "path": "notices/Sparkle/LICENSE",
+          "sha256": "389a4e4e9a32f059775b13a06e25a591445ba229d2838d26dd3e7c0c45127cfe",
+          "origin": {
+            "url": "https://raw.githubusercontent.com/sparkle-project/Sparkle/ac2def288cbff5cfc7df3ffef6abdf45b72bcb0a/LICENSE"
+          }
+        }
+      ]
+    },
+    {
+      "name": "simdutf",
+      "source": {
+        "repo_path": "pkg/simdutf/vendor"
+      },
+      "note": "",
+      "notices": [
+        {
+          "path": "notices/simdutf/LICENSE-MIT",
+          "sha256": "fc8dbc04e03ad4efc08a647ffe7f995b811a95bc04c0e85a56d5277c6593fa5f",
+          "origin": {
+            "repo_path": "pkg/simdutf/vendor/LICENSE-MIT"
+          }
+        },
+        {
+          "path": "notices/simdutf/LICENSE-APACHE",
+          "sha256": "3d34610fc6b5e1b0bfe4e2f36171c2d62c28ef05cb8d704f5a0073be41a43b3d",
+          "origin": {
+            "repo_path": "pkg/simdutf/vendor/LICENSE-APACHE"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Fonts",
+      "source": {
+        "repo_path": "src/font/res"
+      },
+      "note": "Noto Emoji may be embedded at runtime. The remaining font families listed here also cover source-tree test fixtures; inclusion of a notice does not imply the font is embedded in every app.",
+      "notices": [
+        {
+          "path": "notices/Fonts/README.md",
+          "sha256": "b3177ac25cc57c976ae9e2a458a23cf840b7d4c919e4f87fdc8cab7875c3ea17",
+          "origin": {
+            "repo_path": "src/font/res/README.md"
+          }
+        },
+        {
+          "path": "notices/Fonts/OFL.txt",
+          "sha256": "fb755fa3280d1d215a20df2e64fe6a0f75f8208439b11671978214aae60d2997",
+          "origin": {
+            "repo_path": "src/font/res/OFL.txt"
+          }
+        },
+        {
+          "path": "notices/Fonts/MIT.txt",
+          "sha256": "508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1",
+          "origin": {
+            "repo_path": "src/font/res/MIT.txt"
+          }
+        },
+        {
+          "path": "notices/Fonts/BSD-2-Clause.txt",
+          "sha256": "3cb3f3f5a795547d329828df881c80d923bfc75f65065c44ffa703ad78c678bd",
+          "origin": {
+            "repo_path": "src/font/res/BSD-2-Clause.txt"
+          }
+        },
+        {
+          "path": "notices/Fonts/NerdFonts-LICENSE",
+          "sha256": "1f6ad4edae6479aaace3112ede5279a23284ae54b2a34db66357aef5f64df160",
+          "origin": {
+            "repo_path": "vendor/nerd-fonts/LICENSE"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Shell-integration",
+      "source": {
+        "repo_path": "src/shell-integration"
+      },
+      "note": "The bash and zsh integration scripts contain Kitty-derived code under GPL 3 or later. Their editable source is shipped in Resources/ghostty/shell-integration and in the matching source archive.",
+      "notices": [
+        {
+          "path": "notices/Shell-integration/GPL-3.0.txt",
+          "sha256": "e79e9c8a0c85d735ff98185918ec94ed7d175efc377012787aebcf3b80f0d90b",
+          "origin": {
+            "url": "https://deps.files.ghostty.org/gettext-0.24.tar.gz",
+            "package_path": "COPYING"
+          }
+        },
+        {
+          "path": "notices/Shell-integration/ghostty.bash.txt",
+          "sha256": "a7287e54457231eff0cdaa992550369c359d297c87e883a4d86544e0e8ebf6df",
+          "origin": {
+            "repo_path": "src/shell-integration/bash/ghostty.bash",
+            "excerpt": "Original license header."
+          }
+        },
+        {
+          "path": "notices/Shell-integration/ghostty-integration.txt",
+          "sha256": "0e0fdca11f1b0cd63e8b2afb4da3c1e7bfb16727c76df31186180c71fca55f3d",
+          "origin": {
+            "repo_path": "src/shell-integration/zsh/ghostty-integration",
+            "excerpt": "Original license header."
+          }
+        },
+        {
+          "path": "notices/Shell-integration/.zshenv.txt",
+          "sha256": "b477ed63eed3ec03d3db92fb4a19c0e848b21f50b8c99949ad1e9fa786ba0ec2",
+          "origin": {
+            "repo_path": "src/shell-integration/zsh/.zshenv",
+            "excerpt": "Original license header."
+          }
+        }
+      ]
+    },
+    {
+      "name": "glad",
+      "source": {
+        "repo_path": "vendor/glad"
+      },
+      "note": "Khronos notices for the generated OpenGL headers.",
+      "notices": [
+        {
+          "path": "notices/glad/vendor--glad--include--KHR--khrplatform.h.txt",
+          "sha256": "438187dca092de4032c1a16524aa4c34c71a0f985a71251a675aad54e77ed561",
+          "origin": {
+            "repo_path": "vendor/glad/include/KHR/khrplatform.h",
+            "excerpt": "License comment; full source included in the source distribution."
+          }
+        },
+        {
+          "path": "notices/glad/vendor--glad--include--EGL--eglplatform.h.txt",
+          "sha256": "f2c9d0f0439ff7ed39eeb730f319d85fcbbf7637436e3aeacc433d09facf4098",
+          "origin": {
+            "repo_path": "vendor/glad/include/EGL/eglplatform.h",
+            "excerpt": "License comment; full source included in the source distribution."
+          }
+        },
+        {
+          "path": "notices/glad/vendor--glad--include--glad--gl.h.txt",
+          "sha256": "2e01b8b78de5b165fdf5cda21d915090207414e6e9cd60c79d0fec156a4c4710",
+          "origin": {
+            "repo_path": "vendor/glad/include/glad/gl.h",
+            "excerpt": "License comment; full source included in the source distribution."
+          }
+        },
+        {
+          "path": "notices/glad/LICENSE",
+          "sha256": "cbb325cd4ac5bd06717ffa34a322b984f9d285e4c67c8ca1b7380d6ef08c2a77",
+          "origin": {
+            "url": "https://raw.githubusercontent.com/Dav1dde/glad/v2.0.8/LICENSE"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Provider-icons",
+      "source": {
+        "repo_path": "macos/Sources/Features/Gustty/ProviderIconNotices.txt"
+      },
+      "note": "",
+      "notices": [
+        {
+          "path": "notices/Provider-icons/ProviderIconNotices.txt",
+          "sha256": "7c7d75b8136f2af62e760d526c803005eba9573e639abe8250ff7ec83413ba55",
+          "origin": {
+            "repo_path": "macos/Sources/Features/Gustty/ProviderIconNotices.txt"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Zig",
+      "source": {
+        "url": "https://github.com/ziglang/zig/tree/0.17.1",
+        "version": "0.17.1"
+      },
+      "note": "Zig standard library and compiler runtime.",
+      "notices": [
+        {
+          "path": "notices/Zig/LICENSE",
+          "sha256": "5c537d6853e005298a285d508cff9ac7192cea23576c840d485b2b586a7ff177",
+          "origin": {
+            "url": "https://github.com/ziglang/zig/blob/0.17.1/LICENSE"
+          }
+        }
+      ]
+    }
+  ]
+}

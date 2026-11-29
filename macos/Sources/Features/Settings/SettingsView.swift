@@ -6,7 +6,7 @@ struct SettingsView: View {
 
     var body: some View {
         HStack {
-            Image("AppIconImage")
+            appIconImage()
                 .resizable()
                 .scaledToFit()
                 .frame(width: 128, height: 128)
@@ -14,7 +14,7 @@ struct SettingsView: View {
             VStack(alignment: .leading) {
                 Text("Coming Soon. 🚧").font(.title)
                 Text("You can't configure settings in the GUI yet. To modify settings, " +
-                     "edit the file at $HOME/.config/ghostty/config.ghostty and restart Ghostty.")
+                     "edit the file at $HOME/.config/gustty/config and restart Gustty.")
                 .multilineTextAlignment(.leading)
                 .lineLimit(nil)
             }

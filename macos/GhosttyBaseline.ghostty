@@ -1,0 +1,6 @@
+# Configuration for the unit-test host. UI tests supply their own temporary config.
+initial-window = false
+command = /bin/cat
+shell-integration = none
+window-save-state = never
+confirm-close-surface = false

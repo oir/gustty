@@ -86,7 +86,7 @@ private struct TerminalSplitSubtreeView: View {
     }
 }
 
-private struct TerminalSplitLeaf: View {
+struct TerminalSplitLeaf: View {
     let surfaceView: Ghostty.SurfaceView
     let isSplit: Bool
     let action: (TerminalSplitOperation) -> Void

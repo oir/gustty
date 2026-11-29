@@ -149,6 +149,12 @@ class SurfaceScrollView: NSView {
                 self?.scrollView.documentCursor = newStyle.cursor
             }
             .store(in: &cancellables)
+        surfaceView.$gusttyForegroundUtility
+            .map { $0 != nil }
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.synchronizeAppearance() }
+            .store(in: &cancellables)
     }
 
     required init?(coder: NSCoder) {
@@ -185,7 +191,7 @@ class SurfaceScrollView: NSView {
 
     private func synchronizeAppearance() {
         let scrollbarConfig = surfaceView.derivedConfig.scrollbar
-        scrollView.hasVerticalScroller = scrollbarConfig != .never
+        scrollView.hasVerticalScroller = surfaceView.gusttyForegroundUtility == nil && scrollbarConfig != .never
         let hasLightBackground = NSColor(surfaceView.derivedConfig.backgroundColor).isLightColor
         // Make sure the scroller’s appearance matches the surface's background color.
         scrollView.appearance = NSAppearance(named: hasLightBackground ? .aqua : .darkAqua)

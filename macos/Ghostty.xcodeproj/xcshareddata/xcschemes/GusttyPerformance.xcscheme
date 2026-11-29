@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Scheme LastUpgradeVersion="1610" version="1.7">
+   <BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES">
+      <BuildActionEntries>
+         <BuildActionEntry buildForTesting="YES" buildForRunning="YES"
+            buildForProfiling="YES" buildForArchiving="NO" buildForAnalyzing="YES">
+            <BuildableReference BuildableIdentifier="primary"
+               BlueprintIdentifier="A5B30530299BEAAA0047F10C"
+               BuildableName="Gustty.app" BlueprintName="Ghostty"
+               ReferencedContainer="container:Ghostty.xcodeproj"/>
+         </BuildActionEntry>
+         <BuildActionEntry buildForTesting="YES" buildForRunning="NO"
+            buildForProfiling="NO" buildForArchiving="NO" buildForAnalyzing="NO">
+            <BuildableReference BuildableIdentifier="primary"
+               BlueprintIdentifier="810ACC9E2E9D3301004F8F92"
+               BuildableName="GhosttyUITests.xctest" BlueprintName="GhosttyUITests"
+               ReferencedContainer="container:Ghostty.xcodeproj"/>
+         </BuildActionEntry>
+      </BuildActionEntries>
+   </BuildAction>
+   <TestAction buildConfiguration="ReleaseLocal" codeCoverageEnabled="NO"
+      selectedDebuggerIdentifier="" selectedLauncherIdentifier="Xcode.IDEFoundation.Launcher.PosixSpawn"
+      shouldUseLaunchSchemeArgsEnv="NO">
+      <TestPlans>
+         <TestPlanReference reference="container:GhosttyPerformance.xctestplan" default="YES"/>
+      </TestPlans>
+      <Testables>
+         <TestableReference skipped="NO" parallelizable="NO">
+            <BuildableReference BuildableIdentifier="primary"
+               BlueprintIdentifier="810ACC9E2E9D3301004F8F92"
+               BuildableName="GhosttyUITests.xctest" BlueprintName="GhosttyUITests"
+               ReferencedContainer="container:Ghostty.xcodeproj"/>
+         </TestableReference>
+      </Testables>
+   </TestAction>
+   <LaunchAction buildConfiguration="ReleaseLocal" selectedDebuggerIdentifier=""
+      selectedLauncherIdentifier="Xcode.IDEFoundation.Launcher.PosixSpawn" launchStyle="0"
+      useCustomWorkingDirectory="NO" ignoresPersistentStateOnLaunch="YES">
+      <BuildableProductRunnable runnableDebuggingMode="0">
+         <BuildableReference BuildableIdentifier="primary"
+            BlueprintIdentifier="A5B30530299BEAAA0047F10C"
+            BuildableName="Gustty.app" BlueprintName="Ghostty"
+            ReferencedContainer="container:Ghostty.xcodeproj"/>
+      </BuildableProductRunnable>
+   </LaunchAction>
+   <AnalyzeAction buildConfiguration="ReleaseLocal"/>
+</Scheme>

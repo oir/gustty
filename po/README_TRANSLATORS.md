@@ -1,5 +1,11 @@
 # Localizing Ghostty: The Translators' Guide
 
+> This is upstream Ghostty documentation, preserved for reference. Its
+> contribution process, localization teams and
+> [CODEOWNERS](https://github.com/ghostty-org/ghostty/blob/main/CODEOWNERS) refer
+> to the upstream project. For Gustty development, see
+> [Developing Gustty](../macos/gustty/HACKING.md).
+
 First of all, thanks for helping us localize Ghostty!
 
 To begin contributing, please make sure that you have installed `gettext`

@@ -13,7 +13,9 @@ export module ghostty {
       return
     }
 
-    let ghostty = ($env.GHOSTTY_BIN_DIR? | default "") | path join "ghostty"
+    let bin_dir = $env.GHOSTTY_BIN_DIR? | default ""
+    let gustty = $bin_dir | path join "gustty"
+    let ghostty = if ($gustty | path exists) { $gustty } else { $bin_dir | path join "ghostty" }
     mut flags = []
     if not (has_feature "ssh-env") {
       $flags = ($flags ++ ["--forward-env=false"])

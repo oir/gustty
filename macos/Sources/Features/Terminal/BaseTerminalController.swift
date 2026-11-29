@@ -40,6 +40,12 @@ class BaseTerminalController: NSWindowController,
     /// The app instance that this terminal view will represent.
     let ghostty: Ghostty.App
 
+    /// Stable for this tab/controller's lifetime; independent of tab ordering.
+    let gusttyTabID: UUID
+
+    /// Native tab-group identity. Quick Terminal is outside the agent overview.
+    var gusttyWindowID: UUID? { GusttyWindowController.shared.windowID(for: self) }
+
     /// The currently focused surface.
     var focusedSurface: Ghostty.SurfaceView? {
         didSet { syncFocusToSurfaceTree() }
@@ -51,6 +57,17 @@ class BaseTerminalController: NSWindowController,
             Self.updateSurfaceControllers(self, from: oldValue, to: surfaceTree)
             surfaceTreeDidChange(from: oldValue, to: surfaceTree)
         }
+    }
+
+    /// Present only after a regular tab starts hosting native utility panes.
+    @Published var gusttyLayout: GusttyPaneLayout?
+
+    var hasSplitPanes: Bool { gusttyLayout?.tree.isSplit ?? surfaceTree.isSplit }
+
+    func canFocusSplit(from surface: Ghostty.SurfaceView, direction: Ghostty.SplitFocusDirection) -> Bool {
+        if let gusttyLayout { return gusttyLayout.focusTarget(from: surface.id, direction: direction) != nil }
+        guard let node = surfaceTree.find(id: surface.id) else { return false }
+        return surfaceTree.focusTarget(for: direction.toSplitTreeFocusDirection(), from: node) != nil
     }
 
     /// This can be set to show/hide the command palette.
@@ -107,7 +124,7 @@ class BaseTerminalController: NSWindowController,
     }
 
     /// The last computed title from the focused surface (without the override).
-    private var lastComputedTitle: String = "👻"
+    private var lastComputedTitle: String = AppInfo.terminalTitlePlaceholder
 
     /// The time that undo/redo operations that contain running ptys are valid for.
     var undoExpiration: Duration {
@@ -141,10 +158,14 @@ class BaseTerminalController: NSWindowController,
 
     init(_ ghostty: Ghostty.App,
          baseConfig base: Ghostty.SurfaceConfiguration? = nil,
-         surfaceTree tree: SplitTree<Ghostty.SurfaceView>? = nil
+         surfaceTree tree: SplitTree<Ghostty.SurfaceView>? = nil,
+         tabID: UUID = UUID()
     ) {
         self.ghostty = ghostty
         self.derivedConfig = DerivedConfig(ghostty.config)
+        // Initial surface-tree callbacks can load the window and register its
+        // tab before this initializer returns to TerminalController.
+        self.gusttyTabID = tabID
 
         super.init(window: nil)
 
@@ -267,13 +288,18 @@ class BaseTerminalController: NSWindowController,
         to newTree: SplitTree<Ghostty.SurfaceView>
     ) {
         for surface in oldTree where !newTree.contains(surface) {
+            GusttyTerminalRegistry.shared.remove(surface.id, ownerID: controller.gusttyTabID)
             if surfaceControllers.object(forKey: surface) === controller {
                 surfaceControllers.removeObject(forKey: surface)
             }
         }
 
-        for surface in newTree {
+        // Geometry and zoom changes retain the same owner and subscriptions.
+        // Check the owner map too: a native transfer may register the new owner
+        // before the previous controller removes the surface from its tree.
+        for surface in newTree where surfaceControllers.object(forKey: surface) !== controller {
             surfaceControllers.setObject(controller, forKey: surface)
+            GusttyTerminalRegistry.shared.register(GusttySurfaceHandle(surface: surface, controller: controller))
         }
     }
 
@@ -282,7 +308,8 @@ class BaseTerminalController: NSWindowController,
     func newSplit(
         at oldView: Ghostty.SurfaceView,
         direction: SplitTree<Ghostty.SurfaceView>.NewDirection,
-        baseConfig config: Ghostty.SurfaceConfiguration? = nil
+        baseConfig config: Ghostty.SurfaceConfiguration? = nil,
+        focusNewPane: Bool = true
     ) -> Ghostty.SurfaceView? {
         // We can only create new splits for surfaces in our tree.
         guard surfaceTree.root?.node(view: oldView) != nil else { return nil }
@@ -307,9 +334,9 @@ class BaseTerminalController: NSWindowController,
         }
 
         replaceSurfaceTree(
-            newTree,
-            moveFocusTo: newView,
-            moveFocusFrom: oldView,
+            focusNewPane ? newTree : .init(root: newTree.root, zoomed: surfaceTree.zoomed),
+            moveFocusTo: focusNewPane ? newView : nil,
+            moveFocusFrom: focusNewPane ? oldView : focusedSurface,
             undoAction: "New Split")
 
         return newView
@@ -319,6 +346,12 @@ class BaseTerminalController: NSWindowController,
     func focusSurface(_ view: Ghostty.SurfaceView) {
         // Check if target surface is in our tree
         guard surfaceTree.contains(view) else { return }
+
+        GusttySplitFocus.supersede(in: window)
+        if let gusttyLayout {
+            gusttyLayout.requestFocus(view.id)
+            return
+        }
 
         // Move focus to the target surface and activate the window/app
         DispatchQueue.main.async {
@@ -373,6 +406,11 @@ class BaseTerminalController: NSWindowController,
         savedFrame = .init(window: window.frame, screen: screen.visibleFrame)
     }
 
+    var gusttyCloseWarning: String? {
+        surfaceTree.contains { $0.gusttyForegroundUtility?.hasUnsavedChanges == true }
+            ? GusttyNativeExtensionPane.closeWarning : nil
+    }
+
     func confirmCloseAsync(
         messageText: String,
         informativeText: String,
@@ -414,7 +452,6 @@ class BaseTerminalController: NSWindowController,
     ) {
         Task {
             guard let response = await confirmCloseAsync(messageText: messageText, informativeText: informativeText, confirmButtonTitle: confirmButtonTitle) else {
-                completion()
                 return
             }
             if [.alertFirstButtonReturn, .OK].contains(response) {
@@ -486,7 +523,9 @@ class BaseTerminalController: NSWindowController,
         // being shown, and provides no callback to detect this.
         confirmClose(
             messageText: "Close Terminal?",
-            informativeText: "The terminal still has a running process. If you close the terminal the process will be killed."
+            informativeText: node.contains { $0.gusttyForegroundUtility?.hasUnsavedChanges == true }
+                ? GusttyNativeExtensionPane.closeWarning
+                : "The terminal still has a running process. If you close the terminal the process will be killed."
         ) { [weak self] in
             if let self {
                 self.removeSurfaceNode(node)
@@ -562,22 +601,32 @@ class BaseTerminalController: NSWindowController,
             withTarget: self,
             expiresAfter: undoExpiration
         ) { target in
+            let preservedFocus = oldView == nil ? GusttySplitFocus(window: target.window) : nil
             target.surfaceTree = oldTree
             if let oldView {
                 DispatchQueue.main.async {
                     Ghostty.moveFocus(to: oldView, from: target.focusedSurface)
                 }
             }
+            if let preservedFocus {
+                Task { @MainActor in _ = await preservedFocus.restore() }
+            }
 
             undoManager.registerUndo(
                 withTarget: target,
                 expiresAfter: target.undoExpiration
             ) { target in
+                // With no explicit focus destination, redo must preserve the
+                // current input view through SwiftUI's tree reattachment too.
+                let preservedFocus = newView == nil ? GusttySplitFocus(window: target.window) : nil
                 target.replaceSurfaceTree(
                     newTree,
                     moveFocusTo: newView,
                     moveFocusFrom: target.focusedSurface,
                     undoAction: undoAction)
+                if let preservedFocus {
+                    Task { @MainActor in _ = await preservedFocus.restore() }
+                }
             }
         }
     }
@@ -660,7 +709,8 @@ class BaseTerminalController: NSWindowController,
         guard let node = surfaceTree.root?.node(view: target) else { return }
         closeSurface(
             node,
-            withConfirmation: (notification.userInfo?["process_alive"] as? Bool) ?? false)
+            withConfirmation: target.gusttyForegroundUtility?.hasUnsavedChanges == true
+                || ((notification.userInfo?["process_alive"] as? Bool) ?? false))
     }
 
     @objc private func ghosttyDidNewSplit(_ notification: Notification) {
@@ -693,6 +743,7 @@ class BaseTerminalController: NSWindowController,
         // Check if target surface is in current controller's tree
         guard surfaceTree.contains(target) else { return }
 
+        if let gusttyLayout { gusttyLayout.equalize(); return }
         // Equalize the splits
         surfaceTree = surfaceTree.equalized()
     }
@@ -705,6 +756,11 @@ class BaseTerminalController: NSWindowController,
         // Get the direction from the notification
         guard let directionAny = notification.userInfo?[Ghostty.Notification.SplitDirectionKey] else { return }
         guard let direction = directionAny as? Ghostty.SplitFocusDirection else { return }
+
+        if let gusttyLayout {
+            gusttyLayout.moveFocus(from: target.id, direction: direction)
+            return
+        }
 
         // Find the node for the target surface
         guard let targetNode = surfaceTree.root?.node(view: target) else { return }
@@ -734,6 +790,8 @@ class BaseTerminalController: NSWindowController,
         // The target must be within our tree
         guard let target = notification.object as? Ghostty.SurfaceView else { return }
         guard let targetNode = surfaceTree.root?.node(view: target) else { return }
+
+        if let gusttyLayout { gusttyLayout.toggleZoom(target.id); return }
 
         // Toggle the zoomed state
         if surfaceTree.zoomed == targetNode {
@@ -769,6 +827,11 @@ class BaseTerminalController: NSWindowController,
 
         guard let amountAny = notification.userInfo?[Ghostty.Notification.ResizeSplitAmountKey] else { return }
         guard let amount = amountAny as? UInt16 else { return }
+
+        if let gusttyLayout {
+            gusttyLayout.resize(from: target.id, direction: direction, amount: amount)
+            return
+        }
 
         // Convert Ghostty.SplitResizeDirection to SplitTree.Spatial.Direction
         let spatialDirection: SplitTree<Ghostty.SurfaceView>.Spatial.Direction
@@ -880,6 +943,10 @@ class BaseTerminalController: NSWindowController,
 
         // Important to cancel any prior subscriptions
         focusedSurfaceCancellables = []
+        if let layout = gusttyLayout, let id = layout.focusedID, let utility = layout.pane(id)?.utility {
+            titleDidChange(to: utility.title)
+            return
+        }
 
         // Setup our title listener. If we have a focused surface we always use that.
         // Otherwise, we try to use our last focused surface. In either case, we only
@@ -895,7 +962,7 @@ class BaseTerminalController: NSWindowController,
                 .store(in: &focusedSurfaceCancellables)
         } else {
             // There is no surface to listen to titles for.
-            titleDidChange(to: "👻")
+            titleDidChange(to: AppInfo.terminalTitlePlaceholder)
         }
     }
 
@@ -951,6 +1018,7 @@ class BaseTerminalController: NSWindowController,
         case .resize(let resize):
             splitDidResize(node: resize.node, to: resize.ratio)
         case .drop(let drop):
+            if let gusttyLayout { gusttyLayout.drop(drop); return }
             splitDidDrop(source: drop.payload, destination: drop.destination, zone: drop.zone)
         }
     }
@@ -1220,7 +1288,8 @@ class BaseTerminalController: NSWindowController,
         // We require confirmation, so show an alert as long as we aren't already.
         confirmClose(
             messageText: "Close Terminal?",
-            informativeText: "The terminal still has a running process. If you close the terminal the process will be killed."
+            informativeText: gusttyCloseWarning
+                ?? "The terminal still has a running process. If you close the terminal the process will be killed."
         ) { [weak self] in
             self?.window?.close()
         }
@@ -1229,6 +1298,7 @@ class BaseTerminalController: NSWindowController,
     }
 
     func windowWillClose(_ notification: Notification) {
+        GusttyTerminalRegistry.shared.removeAll(ownerID: gusttyTabID)
         guard let window else { return }
 
         for surfaceView in surfaceTree {
@@ -1294,10 +1364,12 @@ class BaseTerminalController: NSWindowController,
 
     func windowDidResize(_ notification: Notification) {
         windowFrameDidChange()
+        GusttyWindowController.shared.scheduleRefresh()
     }
 
     func windowDidMove(_ notification: Notification) {
         windowFrameDidChange()
+        GusttyWindowController.shared.scheduleRefresh()
     }
 
     func windowWillReturnUndoManager(_ window: NSWindow) -> UndoManager? {
@@ -1308,6 +1380,10 @@ class BaseTerminalController: NSWindowController,
     // MARK: First Responder
 
     @IBAction func close(_ sender: Any) {
+        if let layout = gusttyLayout, let id = layout.focusedID {
+            layout.close(id)
+            return
+        }
         guard let surface = focusedSurface?.surface else { return }
         ghostty.requestClose(surface: surface)
     }
@@ -1333,26 +1409,43 @@ class BaseTerminalController: NSWindowController,
     }
 
     @IBAction func splitRight(_ sender: Any) {
+        if let layout = gusttyLayout, let id = layout.focusedID {
+            layout.split(at: id, utility: nil, direction: .right)
+            return
+        }
         guard let surface = focusedSurface?.surface else { return }
         ghostty.split(surface: surface, direction: GHOSTTY_SPLIT_DIRECTION_RIGHT)
     }
 
     @IBAction func splitLeft(_ sender: Any) {
+        if let layout = gusttyLayout, let id = layout.focusedID {
+            layout.split(at: id, utility: nil, direction: .left)
+            return
+        }
         guard let surface = focusedSurface?.surface else { return }
         ghostty.split(surface: surface, direction: GHOSTTY_SPLIT_DIRECTION_LEFT)
     }
 
     @IBAction func splitDown(_ sender: Any) {
+        if let layout = gusttyLayout, let id = layout.focusedID {
+            layout.split(at: id, utility: nil, direction: .down)
+            return
+        }
         guard let surface = focusedSurface?.surface else { return }
         ghostty.split(surface: surface, direction: GHOSTTY_SPLIT_DIRECTION_DOWN)
     }
 
     @IBAction func splitUp(_ sender: Any) {
+        if let layout = gusttyLayout, let id = layout.focusedID {
+            layout.split(at: id, utility: nil, direction: .up)
+            return
+        }
         guard let surface = focusedSurface?.surface else { return }
         ghostty.split(surface: surface, direction: GHOSTTY_SPLIT_DIRECTION_UP)
     }
 
     @IBAction func splitZoom(_ sender: Any) {
+        if let layout = gusttyLayout, let id = layout.focusedID { layout.toggleZoom(id); return }
         guard let surface = focusedSurface?.surface else { return }
         ghostty.splitToggleZoom(surface: surface)
     }
@@ -1382,31 +1475,49 @@ class BaseTerminalController: NSWindowController,
     }
 
     @IBAction func equalizeSplits(_ sender: Any) {
+        if let gusttyLayout { gusttyLayout.equalize(); return }
         guard let surface = focusedSurface?.surface else { return }
         ghostty.splitEqualize(surface: surface)
     }
 
     @IBAction func moveSplitDividerUp(_ sender: Any) {
+        if let layout = gusttyLayout, let id = layout.focusedID {
+            layout.resize(from: id, direction: .up, amount: 10)
+            return
+        }
         guard let surface = focusedSurface?.surface else { return }
         ghostty.splitResize(surface: surface, direction: .up, amount: 10)
     }
 
     @IBAction func moveSplitDividerDown(_ sender: Any) {
+        if let layout = gusttyLayout, let id = layout.focusedID {
+            layout.resize(from: id, direction: .down, amount: 10)
+            return
+        }
         guard let surface = focusedSurface?.surface else { return }
         ghostty.splitResize(surface: surface, direction: .down, amount: 10)
     }
 
     @IBAction func moveSplitDividerLeft(_ sender: Any) {
+        if let layout = gusttyLayout, let id = layout.focusedID {
+            layout.resize(from: id, direction: .left, amount: 10)
+            return
+        }
         guard let surface = focusedSurface?.surface else { return }
         ghostty.splitResize(surface: surface, direction: .left, amount: 10)
     }
 
     @IBAction func moveSplitDividerRight(_ sender: Any) {
+        if let layout = gusttyLayout, let id = layout.focusedID {
+            layout.resize(from: id, direction: .right, amount: 10)
+            return
+        }
         guard let surface = focusedSurface?.surface else { return }
         ghostty.splitResize(surface: surface, direction: .right, amount: 10)
     }
 
     private func splitMoveFocus(direction: Ghostty.SplitFocusDirection) {
+        if let layout = gusttyLayout, let id = layout.focusedID { layout.moveFocus(from: id, direction: direction); return }
         guard let surface = focusedSurface?.surface else { return }
         ghostty.splitMoveFocus(surface: surface, direction: direction)
     }

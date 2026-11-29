@@ -1,0 +1,895 @@
+#!/usr/bin/env python3
+"""Exercise provider launchers and advisory hooks without opening a desktop app."""
+
+import argparse
+import errno
+import json
+import os
+from pathlib import Path
+import pty
+import select
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import uuid
+
+
+class ControlServer:
+    def __init__(self, path, response):
+        self.requests = []
+        self.peer_pids = []
+        self.errors = []
+        self.response = response
+        self.stopped = threading.Event()
+        self.socket = socket.socket(socket.AF_UNIX)
+        self.socket.bind(str(path))
+        self.socket.listen()
+        self.socket.settimeout(0.05)
+        self.thread = threading.Thread(target=self.serve, daemon=True)
+        self.thread.start()
+
+    def serve(self):
+        while not self.stopped.is_set():
+            try:
+                connection, _ = self.socket.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            try:
+                with connection:
+                    connection.settimeout(2)
+                    data = bytearray()
+                    while not data.endswith(b"\n"):
+                        chunk = connection.recv(8192)
+                        if not chunk or len(data) + len(chunk) > 2_097_152:
+                            raise ValueError("Incomplete or oversized fixture request")
+                        data.extend(chunk)
+                    request = json.loads(data)
+                    # Darwin's LOCAL_PEERPID identifies our bounded CLI worker
+                    # without inspecting arguments or the process environment.
+                    self.peer_pids.append(int.from_bytes(connection.getsockopt(0, 2, 4), sys.byteorder)
+                                          if sys.platform == "darwin" else None)
+                    self.requests.append(request)
+                    response = self.response(request)
+                    encoded = response if isinstance(response, bytes) else json.dumps(response).encode()
+                    connection.sendall(encoded + b"\n")
+            except Exception as error:
+                self.errors.append(str(error))
+
+    def close(self):
+        self.stopped.set()
+        self.socket.close()
+        self.thread.join(timeout=3)
+        if self.thread.is_alive() or self.errors:
+            raise AssertionError((self.thread.is_alive(), self.errors))
+
+
+class ProviderCLITests(unittest.TestCase):
+    binary = None
+    invocation_count = 0
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory(prefix="tp-", dir="/tmp")
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.bin = self.root / "bin 'literal $()'"
+        self.bin.mkdir()
+        self.trace = self.root / "trace.jsonl"
+        self.path = self.root / "control.sock"
+        self.terminal = str(uuid.uuid4()).upper()
+        self.agent = str(uuid.uuid4()).upper()
+        self.install_providers()
+
+    def install_providers(self, codex_version="codex-cli 0.167.1"):
+        script = "#!" + sys.executable + "\n" + r'''
+import json, os, sys, time
+provider = os.path.basename(__file__)
+arguments = sys.argv[1:]
+version = arguments == ["--version"]
+with open(os.environ.get("GUSTTY_PROVIDER_TRACE", __TRACE__), "a") as output:
+    output.write(json.dumps({"kind": "version" if version else "run", "provider": provider,
+                            "arguments": arguments, "pid": os.getpid(),
+                            "agent": os.environ.get("GUSTTY_AGENT_ID"),
+                            "tty": os.isatty(0) and os.isatty(1),
+                            "private_env": os.environ.get("PRIVATE_HEALTH_SECRET"),
+                            "updates_disabled": os.environ.get("DISABLE_UPDATES") == "1"
+                                                and os.environ.get("DISABLE_AUTOUPDATER") == "1"}) + "\n")
+if version:
+    mode = os.environ.get("GUSTTY_PROVIDER_VERSION_MODE", "normal")
+    if mode == "slow": time.sleep(10)
+    if mode == "remove": os.unlink(__file__)
+    print(os.environ.get("GUSTTY_PROVIDER_VERSION_OUTPUT", __CODEX_VERSION__ if provider == "codex" else "2.1.323 (Claude Code)"))
+    sys.exit(int(os.environ.get("GUSTTY_PROVIDER_VERSION_EXIT", "0")))
+options = arguments[:arguments.index("--")] if "--" in arguments else arguments
+if provider == "codex" and options.count("--no-daemon") > 1:
+    print("error: the argument '--no-daemon' cannot be used multiple times", file=sys.stderr)
+    sys.exit(2)
+print("PROVIDER READY")
+sys.exit(17)
+'''
+        script = script.replace("__TRACE__", repr(str(self.trace)))
+        script = script.replace("__CODEX_VERSION__", repr(codex_version))
+        for provider in ("codex", "claude"):
+            executable = self.bin / provider
+            executable.write_text(script)
+            executable.chmod(0o700)
+
+    def environment(self, **changes):
+        environment = dict(os.environ, PATH=str(self.bin), GUSTTY_PROVIDER_TRACE=str(self.trace),
+                           GUSTTY_TERMINAL_ID=self.terminal, GUSTTY_SOCKET=str(self.path),
+                           GUSTTY_AGENT_ID="", CODEX_THREAD_ID="", CLAUDECODE="",
+                           GUSTTY_INTEGRATION_SHELL="", GUSTTY_CODEX_WRAPPER="", GUSTTY_CLAUDE_WRAPPER="",
+                           GUSTTY_DISABLE_CODEX_INTEGRATION="0", GUSTTY_DISABLE_CLAUDE_INTEGRATION="0",
+                           CODEX_HOME=str(self.root / "codex-config"), CLAUDE_CONFIG_DIR=str(self.root / "claude-config"))
+        environment.update(changes)
+        return environment
+
+    def server(self, response=None):
+        server = ControlServer(self.path, response or self.response)
+        self.addCleanup(server.close)
+        return server
+
+    def response(self, request):
+        self.assertEqual(request["version"], 1)
+        if request["command"].startswith("agents.register-"):
+            return {"version": 1, "ok": True, "agent": {
+                "id": self.agent, "terminalID": self.terminal, "tabID": str(uuid.uuid4()),
+                "windowID": str(uuid.uuid4()), "name": request["name"],
+                "source": request["command"].removeprefix("agents.register-"),
+                "status": "unknown", "hasUnseenCompletion": False,
+            }}
+        return {"version": 1, "ok": True}
+
+    def calls(self):
+        return [json.loads(line) for line in self.trace.read_text().splitlines()] if self.trace.exists() else []
+
+    def health_context(self, **changes):
+        context = {"shell": "zsh", "searchPath": str(self.bin), "codex": "active", "claude": "active",
+                   "codexDisabled": False, "claudeDisabled": False}
+        context.update(changes)
+        return context
+
+    def health_response(self, request):
+        self.assertIn(request["command"], ("integrations.report-shell", "integrations.snapshot"))
+        return {"version": 1, "ok": True, "integrationSnapshot": {
+            "terminalID": self.terminal, "terminalAvailable": True,
+            "shell": self.health_context(), "shellUpdatedAt": time.time(), "hooks": [],
+        }}
+
+    def test_health_check_is_read_only_and_does_not_retain_private_environment(self):
+        server = self.server(self.health_response)
+        environment = self.environment(GUSTTY_INTEGRATION_SHELL="zsh", GUSTTY_CODEX_WRAPPER="active",
+                                       GUSTTY_CLAUDE_WRAPPER="active", PRIVATE_HEALTH_SECRET="PRIVATE_VALUE")
+        status, output, _ = self.invoke(["integrations", "check"], environment=environment)
+        self.assertEqual(status, 0, output)
+        report = json.loads(self.last_stdout)["integrationHealth"]
+        self.assertEqual(report["connection"]["state"], "passed")
+        self.assertEqual([r["command"] for r in server.requests],
+                         ["integrations.report-shell", "integrations.snapshot"])
+        self.assertEqual(server.requests[0]["shellContext"], self.health_context())
+        self.assertNotIn(b"PRIVATE_VALUE", self.last_stdout)
+        for provider in report["providers"]:
+            self.assertEqual([c["state"] for c in provider["checks"]], ["passed", "passed", "passed", "unknown"])
+        calls = self.calls()
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(all(c["arguments"] == ["--version"] and c["kind"] == "version" for c in calls))
+        self.assertTrue(all(c["private_env"] is None and c["updates_disabled"] for c in calls))
+        self.assertEqual(self.last_stderr, b"")
+
+    def test_health_nested_checks_use_parent_context_without_overwriting_it(self):
+        server = self.server(self.health_response)
+        for marker in ("GUSTTY_AGENT_ID", "CODEX_THREAD_ID", "CLAUDECODE"):
+            with self.subTest(marker=marker):
+                status, output, _ = self.invoke(["integrations", "check"], environment=self.environment(
+                    PATH="/no/providers/in/agent/subprocess", **{marker: "nested"}))
+                self.assertEqual(status, 0, output)
+                report = json.loads(self.last_stdout)["integrationHealth"]
+                self.assertEqual(report["providers"][0]["executable"], str(self.bin / "codex"))
+                self.assertEqual(report["providers"][0]["checks"][2]["state"], "passed")
+        self.assertEqual([r["command"] for r in server.requests], ["integrations.snapshot"] * 3)
+        self.assertEqual(len(self.calls()), 6)
+
+    def test_codex_health_retains_only_recognized_native_versions(self):
+        self.server(self.health_response)
+        for output, version, state in (("codex-cli 0.169.0", "codex-cli 0.169.0", "passed"),
+                                       ("codex-cli 0.167.0", "codex-cli 0.167.0", "attention"),
+                                       ("Custom CLI\nUpstream Codex v0.169.0\nPRIVATE_VERSION_DIAGNOSTIC", None, "attention")):
+            with self.subTest(output=output):
+                self.install_providers(codex_version=output)
+                status, output, _ = self.invoke(["integrations", "check"], environment=self.environment())
+                self.assertEqual(status, 0, output)
+                provider = json.loads(self.last_stdout)["integrationHealth"]["providers"][0]
+                self.assertEqual(provider.get("version"), version)
+                self.assertEqual(provider["checks"][1]["state"], state)
+                self.assertNotIn(b"Custom CLI", self.last_stdout)
+                self.assertNotIn(b"PRIVATE_VERSION_DIAGNOSTIC", self.last_stdout)
+
+    def test_native_codex_versions_register_explicit_and_automatic_launches(self):
+        server = self.server()
+        for command in ("run-codex", "auto-codex"):
+            for banner in ("codex-cli 0.167.1", "codex-cli 0.169.0", "  codex-cli\t0.169.0\r\n"):
+                with self.subTest(command=command, banner=banner):
+                    self.trace.write_text("")
+                    server.requests.clear()
+                    arguments = ["resume", "01234567-89ab-4cde-8fab-0123456789ab"]
+                    status, output, pid = self.invoke(["agents", command, "--", *arguments],
+                        environment=self.environment(GUSTTY_PROVIDER_VERSION_OUTPUT=banner), terminal=True)
+                    self.assertEqual(status, 17, output)
+                    run = self.calls()[-1]
+                    self.assertEqual((run["agent"], run["pid"], run["tty"]), (self.agent, pid, True))
+                    self.assertEqual(run["arguments"][-len(arguments):], arguments)
+                    self.assertIn("--no-daemon", run["arguments"])
+                    self.assertTrue(any(arg.startswith("hooks.") for arg in run["arguments"]))
+                    self.assertEqual(server.requests[-1]["command"], "agents.register-codex")
+                    self.assertNotIn(b"tracking unavailable", output)
+
+    def test_custom_codex_banners_do_not_enable_tracking_without_override(self):
+        server = self.server()
+        for banner in ("Example Codex CLI v99.0.0", "OpenAI Codex v0.169.0", "Upstream Codex v0.169.0",
+                       "│ codex-cli 0.169.0 │", "Custom CLI\ncodex-cli 0.169.0"):
+            with self.subTest(banner=banner):
+                self.trace.write_text("")
+                server.requests.clear()
+                status, output, _ = self.invoke(["agents", "auto-codex"],
+                    environment=self.environment(GUSTTY_PROVIDER_VERSION_OUTPUT=banner), terminal=True)
+                self.assertEqual(status, 17, output)
+                self.assertEqual(self.calls()[-1]["agent"], "")
+                self.assertEqual([r["command"] for r in server.requests], ["integrations.snapshot"])
+                self.assertIn(b"tracking unavailable", output)
+
+    def test_version_overrides_skip_probes_for_each_provider_and_reload_between_launches(self):
+        settings = {"codex": True, "claude": True}
+
+        def respond(request):
+            if request["command"] == "integrations.snapshot":
+                response = self.health_response(request)
+                response["integrationSnapshot"]["versionChecks"] = dict(settings)
+                return response
+            return self.response(request)
+
+        server = self.server(respond)
+        for provider in ("codex", "claude"):
+            other = "claude" if provider == "codex" else "codex"
+            for launcher in ("run-", "auto-"):
+                for enabled in (False, True):
+                    with self.subTest(provider=provider, launcher=launcher, enabled=enabled):
+                        settings.update({provider: enabled, other: True})
+                        self.trace.write_text("")
+                        server.requests.clear()
+                        arguments = ["--model", "two words"]
+                        status, output, pid = self.invoke(["agents", launcher + provider, "--", *arguments],
+                            environment=self.environment(GUSTTY_PROVIDER_VERSION_OUTPUT="Custom " + provider + " build 0.1.0"), terminal=True)
+                        if enabled:
+                            self.assertEqual(status, 17 if launcher == "auto-" else 1, output)
+                            self.assertEqual(self.calls()[0]["kind"], "version")
+                            self.assertEqual([r["command"] for r in server.requests], ["integrations.snapshot"])
+                        else:
+                            self.assertEqual(status, 17, output)
+                            self.assertEqual([c["kind"] for c in self.calls()], ["run"])
+                            run = self.calls()[0]
+                            self.assertEqual((run["pid"], run["tty"], run["agent"]), (pid, True, self.agent))
+                            self.assertEqual(run["arguments"][-len(arguments):], arguments)
+                            self.assertEqual(run["arguments"][0], "--no-daemon" if provider == "codex" else "--settings")
+                            self.assertEqual([r["command"] for r in server.requests],
+                                             ["integrations.snapshot", "agents.register-" + provider])
+
+    def test_health_version_overrides_are_independent_and_report_assumed_compatibility(self):
+        settings = {"codex": True, "claude": True}
+
+        def respond(request):
+            response = self.health_response(request)
+            response["integrationSnapshot"]["versionChecks"] = dict(settings)
+            return response
+
+        self.server(respond)
+        for skipped in ("codex", "claude", None):
+            with self.subTest(skipped=skipped):
+                settings.update({provider: provider != skipped for provider in settings})
+                self.trace.write_text("")
+                status, output, _ = self.invoke(["integrations", "check"])
+                self.assertEqual(status, 0, output)
+                report = json.loads(self.last_stdout)["integrationHealth"]
+                for provider in report["providers"]:
+                    check = next(c for c in provider["checks"] if c["id"] == "version")
+                    if provider["provider"] == skipped:
+                        self.assertEqual(check["state"], "disabled")
+                        self.assertEqual(check["message"], "Compatibility assumed by configuration.")
+                        self.assertNotIn("version", provider)
+                    else:
+                        self.assertEqual(check["state"], "passed")
+                self.assertEqual([c["provider"] for c in self.calls()], [p for p in settings if p != skipped])
+
+    def test_version_override_keeps_launch_restrictions(self):
+        def respond(request):
+            response = self.health_response(request)
+            response["integrationSnapshot"]["versionChecks"] = {"codex": False, "claude": False}
+            return response
+        server = self.server(respond)
+        for provider, arguments in (("codex", ["--remote", "example"]), ("claude", ["--settings", "example"])):
+            with self.subTest(provider=provider):
+                server.requests.clear()
+                status, output, _ = self.invoke(["agents", "run-" + provider, "--", *arguments])
+                self.assertEqual(status, 1, output)
+                self.assertEqual(self.calls(), [])
+                self.assertEqual([r["command"] for r in server.requests], ["integrations.snapshot"])
+
+    def test_restoration_uses_current_version_override_for_both_providers(self):
+        provider = "codex"
+        session = str(uuid.uuid4())
+
+        def respond(request):
+            if request["command"] == "agents.claim-resume":
+                return {"version": 1, "ok": True, "resume": {
+                    "context": {"provider": provider, "workingDirectory": str(self.root), "options": [],
+                                "canRelaunchWithoutSession": False}, "sessionID": session, "lastStatus": "done"}}
+            if request["command"] == "integrations.snapshot":
+                response = self.health_response(request)
+                response["integrationSnapshot"]["versionChecks"] = {"codex": False, "claude": False}
+                return response
+            return self.response(request)
+
+        server = self.server(respond)
+        for provider in ("codex", "claude"):
+            with self.subTest(provider=provider):
+                self.trace.write_text("")
+                server.requests.clear()
+                status, output, _ = self.invoke(["agents", "restore", str(uuid.uuid4())],
+                    environment=self.environment(GUSTTY_PROVIDER_VERSION_EXIT="7"), terminal=True)
+                self.assertEqual(status, 17, output)
+                self.assertEqual([c["kind"] for c in self.calls()], ["run"])
+                self.assertEqual(self.calls()[0]["arguments"][-2:],
+                                 ["resume" if provider == "codex" else "--resume", session])
+                self.assertEqual([r["command"] for r in server.requests],
+                                 ["agents.claim-resume", "integrations.snapshot", "agents.register-" + provider])
+
+    def test_unavailable_or_malformed_version_settings_keep_checks_enabled(self):
+        server = self.server()
+        invalid = self.health_response({"command": "integrations.snapshot"})
+        invalid["integrationSnapshot"]["versionChecks"] = {"codex": "false", "claude": False}
+        for response in ({"version": 1, "ok": True}, {"version": 1, "ok": False}, invalid, b"not json"):
+            server.response = lambda _, response=response: response
+            for provider in ("codex", "claude"):
+                with self.subTest(provider=provider, response=response):
+                    self.trace.write_text("")
+                    server.requests.clear()
+                    status, output, _ = self.invoke(["agents", "run-" + provider],
+                        environment=self.environment(GUSTTY_PROVIDER_VERSION_EXIT="7"))
+                    self.assertEqual(status, 1, output)
+                    self.assertEqual([c["kind"] for c in self.calls()], ["version"])
+                    self.assertEqual([r["command"] for r in server.requests], ["integrations.snapshot"])
+
+    def test_health_reports_missing_connection_and_independent_wrapper_options(self):
+        status, output, _ = self.invoke(["integrations", "check"], environment=self.environment(
+            GUSTTY_INTEGRATION_SHELL="bash", GUSTTY_CODEX_WRAPPER="active", GUSTTY_CLAUDE_WRAPPER="custom_function",
+            GUSTTY_DISABLE_CODEX_INTEGRATION="1"))
+        self.assertEqual(status, 0, output)
+        report = json.loads(self.last_stdout)["integrationHealth"]
+        self.assertEqual(report["connection"]["state"], "attention")
+        self.assertEqual(report["providers"][0]["checks"][2]["state"], "disabled")
+        self.assertEqual(report["providers"][1]["checks"][2]["state"], "unknown")
+        self.assertEqual(len(self.calls()), 2)
+        self.assertTrue(all(c["kind"] == "version" for c in self.calls()))
+
+    def test_health_private_reports_are_quiet_and_invalid_invocations_do_not_connect(self):
+        server = self.server(self.health_response)
+        status, output, _ = self.invoke(["integrations", "report-shell"], environment=self.environment(
+            GUSTTY_INTEGRATION_SHELL="fish", GUSTTY_CODEX_WRAPPER="missing"))
+        self.assertEqual((status, output), (0, b""))
+        self.assertEqual(server.requests[0]["shellContext"]["codex"], "missing")
+        status, output, _ = self.invoke(["integrations", "report-shell"], environment=self.environment(GUSTTY_TERMINAL_ID="invalid"))
+        self.assertEqual((status, output), (1, b""))
+        status, output, _ = self.invoke(["integrations", "check", "unexpected"])
+        self.assertEqual(status, 2, output)
+        self.assertFalse(json.loads(self.last_stdout)["ok"])
+        self.assertEqual(len(server.requests), 1)
+        self.assertEqual(self.calls(), [])
+
+    def test_health_old_app_is_actionable_and_missing_providers_are_optional(self):
+        server = self.server()
+        status, output, _ = self.invoke(["integrations", "check"], environment=self.environment(PATH="/no/providers"))
+        self.assertEqual(status, 0, output)
+        report = json.loads(self.last_stdout)["integrationHealth"]
+        self.assertEqual(report["connection"]["state"], "attention")
+        self.assertIn("restart", report["connection"]["guidance"])
+        self.assertTrue(all(p["checks"][0]["state"] == "unknown" for p in report["providers"]))
+        self.assertEqual([r["command"] for r in server.requests], ["integrations.snapshot"])
+        self.assertEqual(self.calls(), [])
+
+    def wait_for_health_worker(self, server, parent_pid):
+        deadline = time.monotonic() + 3
+        while len(server.requests) < 2 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertEqual(len(server.requests), 2)
+        worker = server.peer_pids[-1]
+        if worker is not None:
+            self.assertNotEqual(worker, parent_pid)
+            while time.monotonic() < deadline:
+                try:
+                    os.kill(worker, 0)
+                except ProcessLookupError:
+                    break
+                time.sleep(0.01)
+            with self.assertRaises(ProcessLookupError):
+                os.kill(worker, 0)
+
+    def test_health_first_report_recovers_without_another_shell_prompt(self):
+        server = self.server(lambda request: {"version": 1, "ok": False,
+            "error": {"code": "terminal_not_found", "message": "Controller is still starting"}}
+            if len(server.requests) == 1 else {"version": 1, "ok": True})
+        status, output, pid = self.invoke(["integrations", "report-shell"], environment=self.environment(
+            GUSTTY_INTEGRATION_SHELL="fish", GUSTTY_CODEX_WRAPPER="active", GUSTTY_CLAUDE_WRAPPER="active"))
+        self.assertEqual((status, output), (1, b""))
+        self.wait_for_health_worker(server, pid)
+        self.assertEqual(server.requests[0]["shellContext"], self.health_context(shell="fish"))
+        self.assertEqual(server.requests[1], server.requests[0])
+        self.assertEqual(self.calls(), [])
+
+    def test_health_report_recovers_when_listener_starts_after_first_attempt(self):
+        status, output, pid = self.invoke(["integrations", "report-shell"], environment=self.environment(
+            GUSTTY_INTEGRATION_SHELL="fish", GUSTTY_CODEX_WRAPPER="active", GUSTTY_CLAUDE_WRAPPER="active"))
+        self.assertEqual((status, output), (1, b""))
+        server = self.server()
+        deadline = time.monotonic() + 3
+        while not server.requests and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertEqual(len(server.requests), 1)
+        worker = server.peer_pids[0]
+        if worker is not None:
+            self.assertNotEqual(worker, pid)
+            while time.monotonic() < deadline:
+                try:
+                    os.kill(worker, 0)
+                except ProcessLookupError:
+                    break
+                time.sleep(0.01)
+            with self.assertRaises(ProcessLookupError):
+                os.kill(worker, 0)
+        self.assertEqual(self.calls(), [])
+
+    def test_health_retry_worker_is_bounded_and_permanent_errors_do_not_retry(self):
+        code = "terminal_not_found"
+        server = self.server(lambda request: {"version": 1, "ok": False,
+            "error": {"code": code, "message": "Unavailable"}})
+        started = time.monotonic()
+        status, output, _ = self.invoke(["integrations", "report-shell", "--retry"])
+        self.assertEqual((status, output), (1, b""))
+        self.assertEqual(len(server.requests), 6)
+        self.assertLess(time.monotonic() - started, 3)
+        code = "unknown_command"
+        status, output, _ = self.invoke(["integrations", "report-shell"])
+        self.assertEqual((status, output), (1, b""))
+        self.assertEqual(len(server.requests), 7)
+        self.assertEqual(self.calls(), [])
+
+    def test_health_private_reports_reject_nested_agent_context(self):
+        server = self.server()
+        for marker in ("GUSTTY_AGENT_ID", "CODEX_THREAD_ID", "CLAUDECODE"):
+            status, output, _ = self.invoke(["integrations", "report-shell"], environment=self.environment(**{marker: "nested"}))
+            self.assertEqual((status, output), (1, b""))
+        self.assertEqual(server.requests, [])
+        self.assertEqual(self.calls(), [])
+
+    def invoke(self, arguments, *, environment=None, input=b"", terminal=False):
+        ProviderCLITests.invocation_count += 1
+        command = [str(self.binary), "+gustty", *arguments]
+        environment = environment or self.environment()
+        if not terminal:
+            process = subprocess.Popen(command, env=environment, cwd=self.root, stdin=subprocess.PIPE,
+                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            try:
+                stdout, stderr = process.communicate(input, timeout=12)
+            except BaseException:
+                process.kill()
+                process.communicate()
+                raise
+            self.last_stdout, self.last_stderr = stdout, stderr
+            return process.returncode, stdout + stderr, process.pid
+        pid, descriptor = pty.fork()
+        if pid == 0:
+            os.chdir(self.root)
+            os.execve(command[0], command, environment)
+        output = bytearray()
+        deadline = time.monotonic() + 12
+        try:
+            while time.monotonic() < deadline:
+                ready, _, _ = select.select([descriptor], [], [], 0.05)
+                if not ready:
+                    continue
+                try:
+                    chunk = os.read(descriptor, 8192)
+                except OSError as error:
+                    if error.errno == errno.EIO:
+                        break
+                    raise
+                if not chunk:
+                    break
+                output.extend(chunk)
+            else:
+                raise TimeoutError("Launcher fixture timed out")
+        except BaseException:
+            os.killpg(pid, signal.SIGKILL)
+            raise
+        finally:
+            os.close(descriptor)
+            _, status = os.waitpid(pid, 0)
+        return os.waitstatus_to_exitcode(status), bytes(output), pid
+
+    def test_tracked_launches_keep_pid_tty_arguments_and_hook_settings(self):
+        server = self.server()
+        forwarded = ["--model", "two words", "", "quote's $(literal)"]
+        for provider, launcher in (("codex", "run-codex"), ("claude", "run-claude"),
+                                   ("codex", "auto-codex"), ("claude", "auto-claude")):
+            with self.subTest(provider=provider, launcher=launcher):
+                status, output, pid = self.invoke(["agents", launcher, "--", *forwarded], terminal=True)
+                self.assertEqual(status, 17, output)
+                run = self.calls()[-1]
+                self.assertEqual(run["kind"], "run")
+                self.assertEqual(run["arguments"][-len(forwarded):], forwarded)
+                self.assertEqual((run["pid"], run["tty"], run["agent"]), (pid, True, self.agent))
+                self.assertEqual(server.requests[-1]["processID"], pid)
+                arguments = run["arguments"][:-len(forwarded)]
+                if provider == "codex":
+                    self.assertEqual(arguments[0], "--no-daemon")
+                    self.assertTrue(all("agents codex-hook" in argument for argument in arguments[2::2]))
+                else:
+                    self.assertEqual(arguments[0], "--settings")
+                    hooks = json.loads(arguments[1])["hooks"]
+                    self.assertEqual(hooks["Notification"][0]["matcher"], "^permission_prompt$")
+                self.assertIn(b"review the status hooks", output)
+
+    def test_saved_codex_foreground_flag_survives_restoration_without_duplication(self):
+        session_id = str(uuid.uuid4())
+        options = ["--no-daemon", "--model", "example"]
+        resume = {"context": {"provider": "codex", "workingDirectory": str(self.root), "options": options,
+                              "canRelaunchWithoutSession": False}, "sessionID": session_id, "lastStatus": "done"}
+
+        def response(request):
+            if request["command"] == "agents.claim-resume":
+                return {"version": 1, "ok": True, "resume": resume}
+            return self.response(request)
+
+        server = self.server(response)
+        status, output, pid = self.invoke(["agents", "restore", str(uuid.uuid4())], terminal=True)
+        self.assertEqual(status, 17, output)
+        run = self.calls()[-1]
+        self.assertEqual(run["arguments"].count("--no-daemon"), 1)
+        self.assertEqual(run["arguments"][-len(options) - 2:], options + ["resume", session_id])
+        self.assertEqual((run["pid"], run["tty"], run["agent"]), (pid, True, self.agent))
+        self.assertEqual([request["command"] for request in server.requests],
+                         ["agents.claim-resume", "integrations.snapshot", "agents.register-codex"])
+        self.assertEqual(server.requests[-1]["resumeContext"]["options"], options)
+
+    def test_explicit_and_automatic_codex_keep_existing_foreground_flags_and_prompt_text(self):
+        self.server()
+        for launcher in ("run-codex", "auto-codex"):
+            for forwarded in (["--no-daemon"], ["--no-daemon", "resume", "--last"], ["--", "--no-daemon"]):
+                with self.subTest(launcher=launcher, forwarded=forwarded):
+                    status, output, pid = self.invoke(["agents", launcher, "--", *forwarded], terminal=True)
+                    self.assertEqual(status, 17, output)
+                    run = self.calls()[-1]
+                    arguments = run["arguments"]
+                    options = arguments[:arguments.index("--")] if "--" in arguments else arguments
+                    self.assertEqual(options.count("--no-daemon"), 1)
+                    self.assertEqual(arguments[-len(forwarded):], forwarded)
+                    self.assertEqual((run["pid"], run["tty"], run["agent"]), (pid, True, self.agent))
+
+    def test_foreground_utilities_wait_for_matching_completion_without_provider_launch(self):
+        active = {}
+
+        def response(request):
+            if request["command"].startswith("utility.open-"):
+                active.update(token=request["utilityToken"], terminal=request["terminalID"],
+                              kind=request["command"].removeprefix("utility.open-"), polls=0)
+            else:
+                self.assertEqual(request["command"], "utility.status")
+                self.assertEqual(request["utilityToken"], active["token"])
+                active["polls"] += 1
+            return {"version": 1, "ok": True, "utilitySession": {
+                "id": active["token"], "terminalID": active["terminal"], "kind": active["kind"],
+                "isActive": active["polls"] < 2}}
+
+        server = self.server(response)
+        for kind in ("tasks", "agenda"):
+            status, output, pid = self.invoke(["utility", kind], terminal=True)
+            self.assertEqual(status, 0, output)
+            self.assertEqual(active["polls"], 2)
+            self.assertEqual(server.requests[-3]["processID"], pid)
+        self.assertEqual(self.calls(), [], "Utility commands must never start an agent provider")
+
+    def test_foreground_utility_rejects_noninteractive_and_invalid_invocations(self):
+        server = self.server()
+        for arguments, terminal, changes in [(["utility", "tasks"], False, {}),
+                                              (["utility", "tasks"], True, {"GUSTTY_TERMINAL_ID": ""}),
+                                              (["utility", "invalid name"], True, {}),
+                                              (["utility", "tasks", "extra"], True, {})]:
+            status, output, _ = self.invoke(arguments, terminal=terminal, environment=self.environment(**changes))
+            self.assertEqual(status, 2, output)
+        self.assertEqual(server.requests, [])
+
+    def test_native_extension_paths_are_rejected_without_contacting_the_app(self):
+        server = self.server()
+        status, output, _ = self.invoke(["utility", "--extension", "external Tasks.gustty"], terminal=True)
+        self.assertEqual(status, 2, output)
+        self.assertIn(b"Install Extension", output)
+        self.assertEqual(server.requests, [])
+        self.assertEqual(self.calls(), [])
+
+    def test_native_extension_commands_preserve_json_and_reject_invalid_payloads(self):
+        payload = '{"action":"add","title":"Literal $() and two words"}'
+        result = '{"ok":true,"tasks":[{"title":"Sample"}]}'
+        server = self.server(lambda _: {"version": 1, "ok": True, "utilityResult": result})
+        status, output, _ = self.invoke(["utility", "invoke", self.terminal, payload])
+        self.assertEqual(status, 0, output)
+        self.assertEqual(json.loads(self.last_stdout), json.loads(result))
+        self.assertEqual(server.requests[0]["utilityCommand"], payload)
+        self.assertEqual(server.requests[0]["paneID"], self.terminal)
+        for invalid in ("[]", "null", "bad", json.dumps({"value": "a" * 2048})):
+            status, output, _ = self.invoke(["utility", "invoke", self.terminal, invalid])
+            self.assertEqual(status, 2, output)
+        self.assertEqual(len(server.requests), 1)
+        server.response = lambda _: {"version": 1, "ok": True, "utilityResult": "[]"}
+        status, output, _ = self.invoke(["utility", "invoke", self.terminal, payload])
+        self.assertEqual(status, 3, output)
+
+    def test_extension_inspection_reports_versions_actions_and_restart_without_a_terminal(self):
+        installed = {"name": "session-tasks", "identifier": "example.tasks", "fingerprint": "new",
+                     "apiVersion": 3, "version": "2.0", "build": "2"}
+        info = {"installed": installed, "loaded": dict(installed, version="1.0", build="1", fingerprint="old"),
+                "restartRequired": True, "actions": [{"id": "add_task", "title": "Add Task",
+                                                        "keybindingAction": "extension:session-tasks:add_task"}]}
+        server = self.server(lambda _: {"version": 1, "ok": True, "extensionInfo": info})
+        for extra in ([], ["--load"]):
+            status, output, _ = self.invoke(["utility", "inspect", "session-tasks"] + extra)
+            self.assertEqual(status, 0, output)
+            self.assertEqual(json.loads(self.last_stdout)["extensionInfo"], info)
+        self.assertEqual([r["command"] for r in server.requests], ["utility.inspect", "utility.inspect-load"])
+        self.assertTrue(all(r["name"] == "session-tasks" and "terminalID" not in r for r in server.requests))
+        for args in (["inspect"], ["inspect", "tasks"], ["inspect", "../bad"], ["inspect", "session-tasks", "--bad"],
+                     ["inspect", "session-tasks", "--load", "extra"]):
+            status, output, _ = self.invoke(["utility"] + args)
+            self.assertEqual(status, 2, output)
+        self.assertEqual(len(server.requests), 2)
+        server.response = lambda _: {"version": 1, "ok": False, "error": {"code": "extension_install_required", "message": "Install first"}}
+        status, output, _ = self.invoke(["utility", "inspect", "session-tasks"])
+        self.assertEqual(status, 1, output)
+        self.assertEqual(json.loads(self.last_stdout)["error"]["code"], "extension_install_required")
+        server.response = lambda _: {"version": 1, "ok": True}
+        status, output, _ = self.invoke(["utility", "inspect", "session-tasks"])
+        self.assertEqual(status, 3, output)
+        self.assertEqual(self.calls(), [])
+
+    def test_named_utilities_resolve_in_the_app_and_list_without_loading_bundles(self):
+        active = {}
+        def response(request):
+            if request["command"] == "utility.list":
+                return {"version": 1, "ok": True, "utilities": [
+                    {"name": "tasks", "kind": "tasks"},
+                    {"name": "session-tasks", "kind": "extension"}]}
+            if request["command"] == "utility.open-named":
+                self.assertEqual(request["name"], "session-tasks")
+                self.assertNotIn("utilityBundlePath", request)
+                active.update(token=request["utilityToken"], terminal=request["terminalID"])
+                return {"version": 1, "ok": True, "utilitySession": {
+                    "id": active["token"], "terminalID": active["terminal"], "kind": "extension", "isActive": True}}
+            self.assertEqual(request["command"], "utility.status")
+            return {"version": 1, "ok": True, "utilitySession": {
+                "id": active["token"], "terminalID": active["terminal"], "isActive": False}}
+        server = self.server(response)
+        status, output, _ = self.invoke(["utility", "list"])
+        self.assertEqual(status, 0, output)
+        self.assertEqual([item["name"] for item in json.loads(self.last_stdout)["utilities"]], ["tasks", "session-tasks"])
+        status, output, _ = self.invoke(["utility", "session-tasks"], terminal=True)
+        self.assertEqual(status, 0, output)
+        self.assertEqual([request["command"] for request in server.requests], ["utility.list", "utility.open-named", "utility.status"])
+        self.assertEqual(self.calls(), [])
+
+    def test_unknown_utility_names_fail_without_fallback_and_bad_names_never_reach_the_app(self):
+        server = self.server(lambda _: {"version": 1, "ok": False,
+                                        "error": {"code": "utility_not_found", "message": "No utility named missing"}})
+        status, output, _ = self.invoke(["utility", "missing"], terminal=True)
+        self.assertEqual(status, 1, output)
+        self.assertIn(b"No utility named missing", output)
+        for name in ("bad name", "UPPER", "name\n", "-flag", "invoke"):
+            status, output, _ = self.invoke(["utility", name], terminal=True)
+            self.assertEqual(status, 2, output)
+        self.assertEqual([request["command"] for request in server.requests], ["utility.open-named"])
+
+    def test_foreground_utility_reports_app_errors_and_rejects_wrong_session(self):
+        server = self.server(lambda _: {"version": 1, "ok": False,
+                                        "error": {"code": "utility_running", "message": "Already running"}})
+        status, output, _ = self.invoke(["utility", "tasks"], terminal=True)
+        self.assertEqual(status, 1, output)
+        self.assertIn(b"Already running", output)
+        server.response = lambda request: {"version": 1, "ok": True, "utilitySession": {
+            "id": str(uuid.uuid4()), "terminalID": request["terminalID"], "kind": "tasks", "isActive": False}}
+        status, output, _ = self.invoke(["utility", "tasks"], terminal=True)
+        self.assertEqual(status, 3, output)
+
+    def test_automatic_codex_passthrough_does_not_probe_or_register(self):
+        for arguments, changes, terminal in [
+            (["exec", "hello"], {}, True), (["--future-option", "value"], {}, True),
+            (["--remote", "unix://fixture"], {}, True), ([], {"CODEX_THREAD_ID": "nested"}, True),
+            ([], {"GUSTTY_DISABLE_CODEX_INTEGRATION": "1"}, True),
+            (["--model", "two words", ""], {}, False),
+        ]:
+            with self.subTest(arguments=arguments, changes=changes, terminal=terminal):
+                self.trace.write_text("")
+                status, output, pid = self.invoke(["agents", "auto-codex", "--", *arguments],
+                                                  environment=self.environment(**changes), terminal=terminal)
+                self.assertEqual(status, 17, output)
+                self.assertEqual([(call["kind"], call["arguments"], call["pid"]) for call in self.calls()], [("run", arguments, pid)])
+
+    def test_automatic_claude_passthrough_does_not_probe_or_register(self):
+        server = self.server()
+        for arguments, changes, terminal in [
+            (["auth", "status"], {}, True), (["--model", "haiku", "mcp", "list"], {}, True),
+            (["--help"], {}, True), (["--version"], {}, True), (["-phello"], {}, True),
+            (["--settings", "{}"], {}, True), (["--resume", "session", "--bg"], {}, True),
+            (["--bare"], {}, True), (["--safe-mode"], {}, True), (["--brief"], {}, True),
+            (["--remote-control"], {}, True), (["--future-option", "value"], {}, True),
+            ([], {"CLAUDECODE": "1"}, True), ([], {"CODEX_THREAD_ID": "nested"}, True),
+            ([], {"GUSTTY_AGENT_ID": self.agent}, True), ([], {"GUSTTY_TERMINAL_ID": "invalid"}, True),
+            ([], {"GUSTTY_DISABLE_CLAUDE_INTEGRATION": "1"}, True),
+            (["--model", "two words", ""], {}, False),
+        ]:
+            with self.subTest(arguments=arguments, changes=changes, terminal=terminal):
+                self.trace.write_text("")
+                status, output, pid = self.invoke(["agents", "auto-claude", "--", *arguments],
+                                                  environment=self.environment(**changes), terminal=terminal)
+                version = arguments == ["--version"]
+                self.assertEqual(status, 0 if version else 17, output)
+                self.assertEqual([(call["kind"], call["arguments"], call["pid"]) for call in self.calls()],
+                                 [("version" if version else "run", arguments, pid)])
+                self.assertEqual(server.requests, [])
+
+    def test_automatic_claude_preserves_resume_selectors_and_literal_prompts(self):
+        server = self.server()
+        for arguments in (["--continue"], ["--resume", "auth"], ["--resume=session", "--fork-session"],
+                          ["--model", "auth", "hello"], ["--", "--settings={}"], ["--", "--print"]):
+            with self.subTest(arguments=arguments):
+                status, output, pid = self.invoke(["agents", "auto-claude", "--", *arguments], terminal=True)
+                self.assertEqual(status, 17, output)
+                run = self.calls()[-1]
+                self.assertEqual(run["arguments"][-len(arguments):], arguments)
+                self.assertEqual(run["arguments"][0], "--settings")
+                self.assertEqual((run["agent"], run["pid"], run["tty"]), (self.agent, pid, True))
+                self.assertEqual(server.requests[-1]["command"], "agents.register-claude")
+
+    def test_automatic_launchers_fall_back_when_version_or_registration_is_unavailable(self):
+        for provider, old in (("codex", "codex-cli 0.167.0"), ("claude", "2.1.322 (Claude Code)")):
+            for changes in ({"GUSTTY_PROVIDER_VERSION_OUTPUT": old}, {}):
+                with self.subTest(provider=provider, changes=changes):
+                    self.trace.write_text("")
+                    arguments = ["--model", "two words", ""]
+                    status, output, _ = self.invoke(["agents", "auto-" + provider, "--", *arguments],
+                                                    environment=self.environment(**changes), terminal=True)
+                    self.assertEqual(status, 17, output)
+                    self.assertEqual([call["arguments"] for call in self.calls()], [["--version"], arguments])
+                    self.assertIn(b"tracking unavailable", output)
+
+    def test_failed_exec_cleans_registration_before_automatic_fallback(self):
+        def respond(request):
+            if request["command"] == "agents.remove":
+                self.assertEqual(request["agentID"], self.agent)
+                self.install_providers()
+            return self.response(request)
+        server = self.server(respond)
+        for provider in ("codex", "claude"):
+            with self.subTest(provider=provider):
+                server.requests.clear()
+                arguments = ["--model", "two words", ""]
+                status, output, pid = self.invoke(["agents", "auto-" + provider, "--", *arguments],
+                                                  environment=self.environment(GUSTTY_PROVIDER_VERSION_MODE="remove"), terminal=True)
+                self.assertEqual(status, 17, output)
+                self.assertEqual([request["command"] for request in server.requests], ["integrations.snapshot", "agents.register-" + provider, "agents.remove"])
+                run = self.calls()[-1]
+                self.assertEqual((run["arguments"], run["pid"]), (arguments, pid))
+                self.assertIsNone(run["agent"], "Fallback must not inherit the failed tracked identity")
+
+    def test_automatic_registration_rejection_preserves_original_invocation(self):
+        server = self.server(lambda _: {"version": 1, "ok": False,
+                                       "error": {"code": "unavailable", "message": "Tracking is unavailable"}})
+        for provider in ("codex", "claude"):
+            with self.subTest(provider=provider):
+                server.requests.clear()
+                arguments = ["--model", "two words", ""]
+                status, output, pid = self.invoke(["agents", "auto-" + provider, "--", *arguments], terminal=True)
+                self.assertEqual(status, 17, output)
+                self.assertIn(b"tracking unavailable", output)
+                self.assertEqual([request["command"] for request in server.requests], ["integrations.snapshot", "agents.register-" + provider])
+                run = self.calls()[-1]
+                self.assertEqual((run["arguments"], run["pid"]), (arguments, pid))
+                self.assertFalse(run["agent"])
+
+    def test_explicit_exec_failure_removes_either_provider(self):
+        server = self.server()
+        for provider in ("codex", "claude"):
+            with self.subTest(provider=provider):
+                self.install_providers()
+                server.requests.clear()
+                status, output, _ = self.invoke(["agents", "run-" + provider], environment=self.environment(GUSTTY_PROVIDER_VERSION_MODE="remove"))
+                self.assertEqual(status, 1, output)
+                self.assertEqual([request["command"] for request in server.requests], ["integrations.snapshot", "agents.register-" + provider, "agents.remove"])
+                self.assertIn(b"launch ", output)
+
+    def test_bad_or_timed_out_versions_never_register(self):
+        server = self.server()
+        for provider in ("codex", "claude"):
+            for changes, message in [({"GUSTTY_PROVIDER_VERSION_EXIT": "7"}, b"requires"), ({"GUSTTY_PROVIDER_VERSION_MODE": "slow"}, b"Timed out")]:
+                with self.subTest(provider=provider, changes=changes):
+                    server.requests.clear()
+                    status, output, _ = self.invoke(["agents", "run-" + provider], environment=self.environment(**changes))
+                    self.assertEqual(status, 1, output)
+                    self.assertIn(message, output)
+                    self.assertEqual([r["command"] for r in server.requests], ["integrations.snapshot"])
+
+    def test_hooks_forward_metadata_and_never_emit_control_responses(self):
+        server = self.server(lambda _: {"version": 1, "ok": False, "error": {"code": "fixture", "message": "PRIVATE_RESPONSE"}})
+        for provider in ("codex", "claude"):
+            with self.subTest(provider=provider):
+                payload = {"hook_event_name": "PermissionRequest", "session_id": "session", "tool_name": "Bash",
+                           "prompt": "PRIVATE_INPUT", "tool_input": {"command": "PRIVATE_INPUT"}}
+                status, output, _ = self.invoke(["agents", provider + "-hook"], input=json.dumps(payload).encode(),
+                                                environment=self.environment(GUSTTY_AGENT_ID=self.agent))
+                self.assertEqual((status, output), (0, b"{}\n"))
+                self.assertEqual((self.last_stdout, self.last_stderr), (b"{}\n", b""))
+                request = server.requests[-1]
+                self.assertEqual((request["command"], request["agentID"]), ("agents." + provider + "-event", self.agent))
+                self.assertNotIn("PRIVATE_INPUT", json.dumps(request))
+
+    def test_invalid_or_unavailable_hooks_are_harmless(self):
+        server = self.server()
+        for provider in ("codex", "claude"):
+            for payload, changes in [(b"bad json", {}), (b"x" * 1_048_577, {}),
+                                     (b'{"hook_event_name":"FutureEvent","session_id":"session"}', {}),
+                                     (b'{"hook_event_name":"Stop","session_id":"session","agent_id":"child"}', {}),
+                                     (b"{}", {"GUSTTY_AGENT_ID": "invalid"})]:
+                with self.subTest(provider=provider, changes=changes, size=len(payload)):
+                    status, output, _ = self.invoke(["agents", provider + "-hook"], input=payload,
+                                                    environment=self.environment(**{"GUSTTY_AGENT_ID": self.agent, **changes}))
+                    self.assertEqual((status, output), (0, b"{}\n"))
+                    self.assertEqual((self.last_stdout, self.last_stderr), (b"{}\n", b""))
+                    self.assertFalse(server.requests)
+        payload = b'{"hook_event_name":"Stop","session_id":"other"}'
+        status, output, _ = self.invoke(["agents", "codex-hook"], input=payload,
+                                        environment=self.environment(GUSTTY_AGENT_ID=self.agent, CODEX_THREAD_ID="parent"))
+        self.assertEqual((status, output), (0, b"{}\n"))
+        self.assertEqual((self.last_stdout, self.last_stderr), (b"{}\n", b""))
+        self.assertFalse(server.requests)
+        for provider in ("codex", "claude"):
+            status, output, _ = self.invoke(["agents", provider + "-hook"], input=payload,
+                                            environment=self.environment(GUSTTY_AGENT_ID=self.agent, GUSTTY_SOCKET=str(self.root / "missing.sock")))
+            self.assertEqual((status, output), (0, b"{}\n"))
+            self.assertEqual((self.last_stdout, self.last_stderr), (b"{}\n", b""))
+
+    def test_hooks_ignore_malformed_control_responses(self):
+        server = self.server(lambda _: b"not json")
+        for provider in ("codex", "claude"):
+            with self.subTest(provider=provider):
+                status, output, _ = self.invoke(["agents", provider + "-hook"],
+                                                input=b'{"hook_event_name":"Stop","session_id":"session"}',
+                                                environment=self.environment(GUSTTY_AGENT_ID=self.agent))
+                self.assertEqual((status, output), (0, b"{}\n"))
+                self.assertEqual((self.last_stdout, self.last_stderr), (b"{}\n", b""))
+        self.assertEqual(len(server.requests), 2)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--binary", type=Path, required=True, help="Built Gustty executable; only +gustty commands are run")
+    args = parser.parse_args()
+    ProviderCLITests.binary = args.binary.resolve(strict=True)
+    suite = unittest.defaultTestLoader.loadTestsFromTestCase(ProviderCLITests)
+    result = unittest.TextTestRunner(verbosity=2).run(suite)
+    print(f"Provider subprocess invocations: {ProviderCLITests.invocation_count}")
+    return 0 if result.testsRun and result.wasSuccessful() else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

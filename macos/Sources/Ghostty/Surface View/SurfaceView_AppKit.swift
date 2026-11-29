@@ -8,6 +8,11 @@ import GhosttyKit
 extension Ghostty {
     /// The NSView implementation for a terminal surface.
     class SurfaceView: OSSurfaceView, Codable, Identifiable {
+        /// App-owned native content shown while its foreground CLI waits.
+        @Published var gusttyForegroundUtility: GusttyForegroundUtilitySession?
+        var gusttyPendingExtensionRestoration: GusttyExtensionRestoration?
+        private(set) var gusttyLaunchWorkingDirectory: String?
+        var gusttyForegroundHost: NSView?
         // The current title of the surface as defined by the pty. This can be
         // changed with escape codes.
         @Published private(set) var title: String = "" {
@@ -146,6 +151,7 @@ extension Ghostty {
         // Returns true if quit confirmation is required for this surface to
         // exit safely.
         var needsConfirmQuit: Bool {
+            if gusttyForegroundUtility?.hasUnsavedChanges == true { return true }
             guard let surface = self.surface else { return false }
             return ghostty_surface_needs_confirm_quit(surface)
         }
@@ -208,7 +214,7 @@ extension Ghostty {
         // A small delay that is introduced before a title change to avoid flickers
         private var titleChangeTimer: Timer?
 
-        // A timer to fallback to ghost emoji if no title is set within the grace period
+        // A timer to show the app placeholder if no title is set within the grace period
         private var titleFallbackTimer: Timer?
 
         // Timer to remove progress report after 15 seconds
@@ -292,10 +298,10 @@ extension Ghostty {
                 return String(cString: text.text)
             }
 
-            // Set a timer to show the ghost emoji after 500ms if no title is set
+            // Show the app placeholder after 500ms if no title is set
             titleFallbackTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { [weak self] _ in
                 if let self = self, self.title.isEmpty {
-                    self.title = "👻"
+                    self.title = AppInfo.terminalTitlePlaceholder
                 }
             }
 
@@ -384,7 +390,25 @@ extension Ghostty {
             ) { [weak self] event in self?.localEventHandler(event) }
 
             // Setup our surface. This will also initialize all the terminal IO.
-            let surface_cfg = baseConfig ?? SurfaceConfiguration()
+            var surface_cfg = baseConfig ?? SurfaceConfiguration()
+            gusttyLaunchWorkingDirectory = surface_cfg.workingDirectory
+            #if DEBUG || GUSTTY_LOCAL_BUILD
+            if GusttyWindowController.isEnabled {
+                // Always overwrite inherited values: a new tab/split owns a new
+                // UUID even when its shell inherits another terminal's environment.
+                surface_cfg.environmentVariables["GUSTTY_TERMINAL_ID"] = id.uuidString
+                surface_cfg.environmentVariables["GUSTTY_SOCKET"] = ProcessInfo.processInfo.environment["GUSTTY_SOCKET"]
+                    ?? GusttyControlSocket.defaultPath()
+                surface_cfg.environmentVariables["GUSTTY_CLI"] = Bundle.main.executablePath
+                // A new terminal is independent even if the GUI was launched
+                // from an agent's shell. Nested processes inside it still inherit
+                // their own agent identity and bypass automatic registration.
+                surface_cfg.environmentVariables["GUSTTY_AGENT_ID"] = ""
+                surface_cfg.environmentVariables["CODEX_THREAD_ID"] = ""
+                surface_cfg.environmentVariables["CLAUDECODE"] = ""
+                surface_cfg.environmentVariables["GUSTTY_RESUME_TOKEN"] = surface_cfg.gusttyResumeToken?.uuidString ?? ""
+            }
+            #endif
             let surface = surface_cfg.withCValue(view: self) { surface_cfg_c in
                 ghostty_surface_new(app, &surface_cfg_c)
             }
@@ -446,6 +470,10 @@ extension Ghostty {
             guard let surface = self.surface else { return }
             guard self.focused != focused else { return }
             self.focused = focused
+
+            if GusttyWindowController.isEnabled {
+                GusttyTerminalRegistry.shared.focusChanges.send()
+            }
 
             // If we lost our focus then remove the mouse event suppression so
             // our mouse release event leaving the surface can properly be
@@ -787,6 +815,7 @@ extension Ghostty {
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.derivedConfig = DerivedConfig(config)
+                self.gusttyForegroundUtility?.updateTheme(self.derivedConfig.gusttyTheme)
 
                 // If the cached OSC 11 background color disagrees with the new
                 // config-derived background, drop it so window chrome follows
@@ -846,6 +875,13 @@ extension Ghostty {
         override func becomeFirstResponder() -> Bool {
             let result = super.becomeFirstResponder()
             if result { focusDidChange(true) }
+            if result, let utility = gusttyForegroundUtility {
+                DispatchQueue.main.async { [weak self, weak utility] in
+                    guard let self, let utility, self.gusttyForegroundUtility === utility,
+                          self.isFirstResponder, utility.pane.window === self.window else { return }
+                    self.window?.makeFirstResponder(utility.pane)
+                }
+            }
             return result
         }
 
@@ -1861,6 +1897,8 @@ extension Ghostty {
 
         struct DerivedConfig {
             let backgroundColor: Color
+            let foregroundColor: Color
+            let gusttyTheme: GusttyTheme
             let backgroundOpacity: Double
             let backgroundBlur: Ghostty.Config.BackgroundBlur
             let macosWindowShadow: Bool
@@ -1870,6 +1908,8 @@ extension Ghostty {
 
             init() {
                 self.backgroundColor = Color(NSColor.windowBackgroundColor)
+                self.foregroundColor = Color(NSColor.labelColor)
+                self.gusttyTheme = GusttyTheme()
                 self.backgroundOpacity = 1
                 self.backgroundBlur = .disabled
                 self.macosWindowShadow = true
@@ -1880,6 +1920,8 @@ extension Ghostty {
 
             init(_ config: Ghostty.Config) {
                 self.backgroundColor = config.backgroundColor
+                self.foregroundColor = config.foregroundColor
+                self.gusttyTheme = config.gusttyTheme
                 self.backgroundOpacity = config.backgroundOpacity
                 self.backgroundBlur = config.backgroundBlur
                 self.macosWindowShadow = config.macosWindowShadow
@@ -1896,6 +1938,8 @@ extension Ghostty {
             case uuid
             case title
             case isUserSetTitle
+            case agentResume
+            case nativeExtension
         }
 
         required convenience init(from decoder: Decoder) throws {
@@ -1913,7 +1957,21 @@ extension Ghostty {
             let savedTitle = try container.decodeIfPresent(String.self, forKey: .title)
             let isUserSetTitle = try container.decodeIfPresent(Bool.self, forKey: .isUserSetTitle) ?? false
 
+            if GusttyWindowController.isEnabled, let uuid,
+               let session = try? container.decode(GusttyAgentResume.self, forKey: .agentResume), session.isValid {
+                config.gusttyResumeToken = GusttyAgentStore.shared.prepareResume(session, terminalID: uuid)
+                if config.gusttyResumeToken != nil { config.workingDirectory = session.context.workingDirectory }
+            }
+
             self.init(app, baseConfig: config, uuid: uuid)
+
+            // An invalid optional extension record must never prevent the
+            // underlying terminal from restoring. Loading waits for its host.
+            if GusttyWindowController.isEnabled,
+               let snapshot = try? container.decode(GusttyExtensionRestoration.self, forKey: .nativeExtension),
+               snapshot.isValid {
+                gusttyPendingExtensionRestoration = snapshot
+            }
 
             // Restore the saved title after initialization
             if let title = savedTitle {
@@ -1927,10 +1985,17 @@ extension Ghostty {
 
         func encode(to encoder: Encoder) throws {
             var container = encoder.container(keyedBy: CodingKeys.self)
-            try container.encode(pwd, forKey: .pwd)
+            let savedDirectory = GusttyWindowController.isEnabled ? gusttyWorkingDirectory : pwd
+            try container.encode(savedDirectory, forKey: .pwd)
             try container.encode(id.uuidString, forKey: .uuid)
             try container.encode(title, forKey: .title)
             try container.encode(titleFromTerminal != nil, forKey: .isUserSetTitle)
+            if GusttyWindowController.isEnabled {
+                try container.encodeIfPresent(GusttyAgentStore.shared.resumeSession(for: id), forKey: .agentResume)
+                let snapshot = (gusttyForegroundUtility?.pane as? GusttyNativeExtensionPane)?.restorationState
+                    ?? gusttyPendingExtensionRestoration
+                try container.encodeIfPresent(snapshot, forKey: .nativeExtension)
+            }
         }
     }
 }
@@ -2351,7 +2416,7 @@ extension Ghostty.SurfaceView {
     /// By returning true, we make the terminal surface accessible to screen readers
     /// and other assistive technologies.
     override func isAccessibilityElement() -> Bool {
-         return true
+         return gusttyForegroundUtility == nil
      }
 
     /// Defines the accessibility role for this view, which helps assistive technologies

@@ -27,6 +27,9 @@ extension Ghostty {
         /// configuration (i.e. font size) from the previously focused window. This would override this.
         @Published private(set) var config: Config
 
+        /// App settings reload independently of terminal surfaces and their processes.
+        @Published private(set) var gusttyConfiguration = GusttyConfig()
+
         /// Preferred config file than the default ones
         private var configPath: String?
         /// The ghostty app instance. We only have one of these for the entire app, although I guess
@@ -48,6 +51,7 @@ extension Ghostty {
             self.configPath = configPath
             // Initialize the global configuration.
             self.config = Config(at: configPath)
+            self.gusttyConfiguration = self.config.gustty
             guard let cConfig = self.config.config else {
                 readiness = .error
                 return
@@ -128,7 +132,20 @@ extension Ghostty {
         }
 
         func openConfig() {
-            let str = configPath ?? Ghostty.AllocatedString(ghostty_config_open_path()).string
+            let str: String
+            #if DEBUG || GUSTTY_LOCAL_BUILD
+            do {
+                str = try configPath ?? GusttyConfigLoader.prepareForEditing().path
+            } catch {
+                let alert = NSAlert()
+                alert.messageText = "Could Not Open Configuration"
+                alert.informativeText = error.localizedDescription
+                alert.runModal()
+                return
+            }
+            #else
+            str = configPath ?? Ghostty.AllocatedString(ghostty_config_open_path()).string
+            #endif
             guard !str.isEmpty else { return }
             let fileURL = URL(fileURLWithPath: str).absoluteString
             fileURL.withCString { cStr in
@@ -157,6 +174,7 @@ extension Ghostty {
                 return
             }
 
+            gusttyConfiguration = newConfig.gustty
             ghostty_app_update_config(app, newConfig.config!)
             /// applied config will be updated in ``Self.configChange(_:target:v:)``
         }
@@ -177,6 +195,7 @@ extension Ghostty {
                 return
             }
 
+            gusttyConfiguration = newConfig.gustty
             ghostty_surface_update_config(surface, newConfig.config!)
         }
 
@@ -1353,21 +1372,14 @@ extension Ghostty {
                     guard let controller = surfaceView.window?.windowController as? BaseTerminalController else { return false }
 
                     // If the window has no splits, the action is not performable
-                    guard controller.surfaceTree.isSplit else { return false }
+                    guard controller.hasSplitPanes else { return false }
 
                     // Convert the C API direction to our Swift type
                     guard let splitDirection = SplitFocusDirection.from(direction: direction) else { return false }
 
-                    // Find the current node in the tree
-                    guard let targetNode = controller.surfaceTree.root?.node(view: surfaceView) else { return false }
-
-                    // Check if a split actually exists in the target direction before
-                    // returning true. This ensures performable keybinds only consume
-                    // the key event when we actually perform navigation.
-                    let focusDirection: SplitTree<Ghostty.SurfaceView>.FocusDirection = splitDirection.toSplitTreeFocusDirection()
-                    guard controller.surfaceTree.focusTarget(for: focusDirection, from: targetNode) != nil else {
-                        return false
-                    }
+                    // Only consume performable navigation bindings when a pane
+                    // exists in that direction, including native utilities.
+                    guard controller.canFocusSplit(from: surfaceView, direction: splitDirection) else { return false }
 
                     // We have a valid target, post the notification to perform the navigation
                     NotificationCenter.default.post(
@@ -1459,7 +1471,7 @@ extension Ghostty {
                     guard let controller = surfaceView.window?.windowController as? BaseTerminalController else { return false }
 
                     // If the window has no splits, the action is not performable
-                    guard controller.surfaceTree.isSplit else { return false }
+                    guard controller.hasSplitPanes else { return false }
 
                     guard let resizeDirection = SplitResizeDirection.from(direction: resize.direction) else { return false }
                     NotificationCenter.default.post(
@@ -1513,7 +1525,7 @@ extension Ghostty {
                 guard let controller = surfaceView.window?.windowController as? BaseTerminalController else { return false }
 
                 // If the window has no splits, the action is not performable
-                guard controller.surfaceTree.isSplit else { return false }
+                guard controller.hasSplitPanes else { return false }
 
                 NotificationCenter.default.post(
                     name: Notification.didToggleSplitZoom,
@@ -1598,7 +1610,11 @@ extension Ghostty {
                 guard let surfaceView = self.surfaceView(from: surface) else { return }
                 guard let title = String(cString: n.title, encoding: .utf8) else { return }
                 guard let body = String(cString: n.body, encoding: .utf8) else { return }
-                showDesktopNotification(surfaceView, title: title, body: body)
+                Task { @MainActor in
+                    if GusttyWindowController.isEnabled,
+                       GusttyAgentStore.shared.handlesNotifications(for: surfaceView.id) { return }
+                    showDesktopNotification(surfaceView, title: title, body: body)
+                }
 
             default:
                 assertionFailure()
@@ -2434,7 +2450,9 @@ extension Ghostty {
                 // this but since we async send the config out below we have to own the lifetime.
                 // A future improvement might be to add reference counting to config or
                 // something so apprt's do not have to do this.
-                let config = Config(clone: v.config)
+                guard let app_ud = ghostty_app_userdata(app) else { return }
+                let ghostty = Unmanaged<App>.fromOpaque(app_ud).takeUnretainedValue()
+                let config = Config(clone: v.config, gustty: ghostty.gusttyConfiguration)
 
                 switch target.tag {
                 case GHOSTTY_TARGET_APP:
@@ -2450,8 +2468,6 @@ extension Ghostty {
                     // We also REPLACE our app-level config when this happens. This lets
                     // all the various things that depend on this but are still theme specific
                     // such as split border color work.
-                    guard let app_ud = ghostty_app_userdata(app) else { return }
-                    let ghostty = Unmanaged<App>.fromOpaque(app_ud).takeUnretainedValue()
                     ghostty.config = config
 
                     return

@@ -1,86 +1,38 @@
 import AppKit
-import System
 
-/// The icon style for the Ghostty App.
+/// The bundled Gustty icon, its bundled alternative, or an image supplied by the user.
 enum AppIcon: Equatable, Codable, Sendable {
     case official
-    case blueprint
-    case chalkboard
-    case glass
-    case holographic
-    case microchip
-    case paper
-    case retro
-    case xray
+    /// The woodblock print, chosen with `gustty-app-icon = woodblock`.
+    case woodblock
     /// Save full image data to avoid sandboxing issues
     case custom(_ iconFile: Data)
-    case customStyle(_ icon: ColorizedGhosttyIcon)
 
 #if !DOCK_TILE_PLUGIN
+    /// A readable custom image comes first, then the bundled alternative.
+    /// `nil` means the bundle's own icon.
     init?(config: Ghostty.Config) {
-        switch config.macosIcon {
-        case .official:
+        if config.macosIcon == .custom,
+           let data = try? Data(contentsOf: URL(filePath: config.macosCustomIcon, relativeTo: nil)) {
+            self = .custom(data)
+        } else if config.gustty.appearance.appIcon == .woodblock {
+            self = .woodblock
+        } else {
             return nil
-        case .blueprint:
-            self = .blueprint
-        case .chalkboard:
-            self = .chalkboard
-        case .glass:
-            self = .glass
-        case .holographic:
-            self = .holographic
-        case .microchip:
-            self = .microchip
-        case .paper:
-            self = .paper
-        case .retro:
-            self = .retro
-        case .xray:
-            self = .xray
-        case .custom:
-            if let data = try? Data(contentsOf: URL(filePath: config.macosCustomIcon, relativeTo: nil)) {
-                self = .custom(data)
-            } else {
-                return nil
-            }
-        case .customStyle:
-            // Discard saved icon name
-            // if no valid colours were found
-            guard
-                let ghostColor = config.macosIconGhostColor,
-                let screenColors = config.macosIconScreenColor
-            else {
-                return nil
-            }
-            self = .customStyle(ColorizedGhosttyIcon(screenColors: screenColors, ghostColor: ghostColor, frame: config.macosIconFrame))
         }
     }
 #endif
 
+    /// The image for this choice, or `nil` for the bundle's own icon. Bundled
+    /// artwork lives in the app, so the Dock plugin passes its containing app.
     func image(in bundle: Bundle) -> NSImage? {
         switch self {
         case .official:
             return nil
-        case .blueprint:
-            return bundle.image(forResource: "BlueprintImage")!
-        case .chalkboard:
-            return bundle.image(forResource: "ChalkboardImage")!
-        case .glass:
-            return bundle.image(forResource: "GlassImage")!
-        case .holographic:
-            return bundle.image(forResource: "HolographicImage")!
-        case .microchip:
-            return bundle.image(forResource: "MicrochipImage")!
-        case .paper:
-            return bundle.image(forResource: "PaperImage")!
-        case .retro:
-            return bundle.image(forResource: "RetroImage")!
-        case .xray:
-            return bundle.image(forResource: "XrayImage")!
+        case .woodblock:
+            return bundle.image(forResource: "GusttyWoodblockImage")
         case let .custom(file):
             return NSImage(data: file)
-        case let .customStyle(customIcon):
-            return customIcon.makeImage(in: bundle)
         }
     }
 }
@@ -89,6 +41,7 @@ enum AppIcon: Equatable, Codable, Sendable {
 /// Making sure that `NSWorkspace.shared.setIcon` executes on only one thread at a time
 actor AppIconUpdater {
     func update(icon: AppIcon?) {
+        let image = icon?.image(in: .main)
         UserDefaults.ghostty.appIcon = icon
         // Notify DockTilePlugin to update dock icon
         DistributedNotificationCenter.default()
@@ -100,10 +53,18 @@ actor AppIconUpdater {
             )
 
         NSWorkspace.shared.setIcon(
-            icon?.image(in: .main),
+            image,
             forFile: Bundle.main.bundlePath,
         )
         NSWorkspace.shared.noteFileSystemChanged(Bundle.main.bundlePath)
+
+        // Finder's icon can be current while the running Dock tile still has
+        // an older image, so set the in-memory icon too. `nil` hands the tile
+        // back to macOS, which draws the bundle's layered icon in the user's
+        // icon style: Default, Dark, Clear or Tinted.
+        DispatchQueue.main.async {
+            NSApp.applicationIconImage = image
+        }
     }
 }
 #endif

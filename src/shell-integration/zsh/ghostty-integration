@@ -97,6 +97,7 @@ _ghostty_deferred_init() {
     _ghostty_precmd() {
         builtin local -i cmd_status=$?
         builtin emulate -L zsh -o no_warn_create_global -o no_aliases
+        if (( $+functions[__gustty_report_integrations] )); then __gustty_report_integrations; fi
 
         # Don't write OSC 133 D when our precmd handler is invoked from zle.
         # Some plugins do that to update prompt on cd.
@@ -302,6 +303,36 @@ _ghostty_deferred_init() {
       fi
     fi
 
+    # Gustty's per-terminal environment opts into automatic agent tracking.
+    # Keep existing user functions and resolve executables through the normal PATH.
+    if [[ -n $GUSTTY_TERMINAL_ID && -x $GUSTTY_CLI && $GUSTTY_DISABLE_CODEX_INTEGRATION != 1 ]] &&
+        (( ! $+functions[codex] )); then
+        'codex'() {
+            if [[ -x $GUSTTY_CLI ]]; then
+                "$GUSTTY_CLI" +gustty agents auto-codex -- "$@"
+            else
+                builtin command codex "$@"
+            fi
+        }
+        builtin typeset -g __gustty_codex_wrapper="${functions[codex]}"
+    fi
+
+    if [[ -n $GUSTTY_TERMINAL_ID && -x $GUSTTY_CLI && $GUSTTY_DISABLE_CLAUDE_INTEGRATION != 1 ]] &&
+        (( ! $+functions[claude] )); then
+        'claude'() {
+            if [[ -x $GUSTTY_CLI ]]; then
+                "$GUSTTY_CLI" +gustty agents auto-claude -- "$@"
+            else
+                builtin command claude "$@"
+            fi
+        }
+        builtin typeset -g __gustty_claude_wrapper="${functions[claude]}"
+    fi
+
+    if [[ -n $GUSTTY_TERMINAL_ID && -x $GUSTTY_CLI && -r "$GHOSTTY_RESOURCES_DIR/shell-integration/gustty/integration.zsh" ]]; then
+        builtin source "$GHOSTTY_RESOURCES_DIR/shell-integration/gustty/integration.zsh"
+    fi
+
     # Sudo
     if [[ "$GHOSTTY_SHELL_FEATURES" == *"sudo"* ]] && [[ -n "$TERMINFO" ]]; then
       # Wrap `sudo` command to ensure Ghostty terminfo is preserved
@@ -335,7 +366,9 @@ _ghostty_deferred_init() {
         local flags=()
         [[ "$GHOSTTY_SHELL_FEATURES" != *ssh-env* ]] && flags+=(--forward-env=false)
         [[ "$GHOSTTY_SHELL_FEATURES" != *ssh-terminfo* ]] && flags+=(--terminfo=false)
-        "$GHOSTTY_BIN_DIR/ghostty" +ssh $flags -- "$@"
+        local executable="$GHOSTTY_BIN_DIR/ghostty"
+        [[ -x "$GHOSTTY_BIN_DIR/gustty" ]] && executable="$GHOSTTY_BIN_DIR/gustty"
+        "$executable" +ssh $flags -- "$@"
       }
     fi
 
@@ -406,6 +439,16 @@ _ghostty_deferred_init() {
     # ghostty-integration though because decent public functions aren't supposed to
     # to unfunction themselves when invoked. Unfunctioning is done by calling code.
     builtin unfunction _ghostty_deferred_init
+
+    # A restored pane resumes once after shell startup, then remains a normal
+    # shell when the provider exits. Children never inherit the startup token.
+    if [[ -n $GUSTTY_TERMINAL_ID ]]; then
+        builtin local gustty_resume_token=$GUSTTY_RESUME_TOKEN
+        builtin unset GUSTTY_RESUME_TOKEN
+        if [[ -n $gustty_resume_token && -x $GUSTTY_CLI ]]; then
+            "$GUSTTY_CLI" +gustty agents restore "$gustty_resume_token" || builtin true
+        fi
+    fi
 }
 
 _entrypoint

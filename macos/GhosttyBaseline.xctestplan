@@ -1,0 +1,40 @@
+{
+  "configurations": [
+    {
+      "id": "B6F1E2D3-9251-4889-9E5A-1A327F496912",
+      "name": "Baseline",
+      "options": {}
+    }
+  ],
+  "defaultOptions": {
+    "environmentVariableEntries": [
+      {"key": "GHOSTTY_CONFIG_PATH", "value": "$(SRCROOT)/GhosttyBaseline.ghostty"}
+    ],
+    "targetForVariableExpansion": {
+      "containerPath": "container:Ghostty.xcodeproj",
+      "identifier": "A5B30530299BEAAA0047F10C",
+      "name": "Ghostty"
+    }
+  },
+  "testTargets": [
+    {
+      "parallelizable": false,
+      "skippedTests": ["BenchmarkTests"],
+      "target": {
+        "containerPath": "container:Ghostty.xcodeproj",
+        "identifier": "A54F45F22E1F047A0046BD5C",
+        "name": "GhosttyTests"
+      }
+    },
+    {
+      "parallelizable": false,
+      "selectedTests": ["GhosttyRestorationUITests", "GhosttyScrollingUITests"],
+      "target": {
+        "containerPath": "container:Ghostty.xcodeproj",
+        "identifier": "810ACC9E2E9D3301004F8F92",
+        "name": "GhosttyUITests"
+      }
+    }
+  ],
+  "version": 1
+}

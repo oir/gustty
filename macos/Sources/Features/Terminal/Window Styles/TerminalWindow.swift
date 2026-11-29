@@ -5,7 +5,9 @@ import GhosttyKit
 
 /// The base class for all standalone, "normal" terminal windows. This sets the basic
 /// style and configuration of the window based on the app configuration.
-class TerminalWindow: NSWindow {
+class TerminalWindow: NSWindow, GusttyFocusTrackingWindow {
+    let gusttyFocusSelection = GusttyFocusSelection()
+
     /// Posted when a terminal window awakes from nib.
     static let terminalDidAwake = Notification.Name("TerminalWindowDidAwake")
 
@@ -71,6 +73,13 @@ class TerminalWindow: NSWindow {
 
     // MARK: NSWindow Overrides
 
+    @discardableResult
+    override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+        let accepted = super.makeFirstResponder(responder)
+        if accepted { GusttySplitFocus.didSelect(in: self) }
+        return accepted
+    }
+
     override var toolbar: NSToolbar? {
         didSet {
             DispatchQueue.main.async {
@@ -81,6 +90,10 @@ class TerminalWindow: NSWindow {
     }
 
     override func awakeFromNib() {
+        if title == "💨 Gustty" {
+            title = AppInfo.defaultTerminalTitle
+        }
+
         // Notify that this terminal window has loaded
         NotificationCenter.default.post(name: Self.terminalDidAwake, object: self)
 
@@ -204,6 +217,7 @@ class TerminalWindow: NSWindow {
     }
 
     override func resignKey() {
+        GusttySplitFocus.supersede(in: self)
         super.resignKey()
         resetZoomTabButton.contentTintColor = .secondaryLabelColor
         tabTitleEditor.finishEditing(commit: true)
@@ -571,29 +585,31 @@ class TerminalWindow: NSWindow {
     /// This background color will include alpha transparency if set. If the caller doesn't want that,
     /// change the alpha channel again manually.
     var preferredBackgroundColor: NSColor? {
-        if let terminalController, !terminalController.surfaceTree.isEmpty {
-            let surface: Ghostty.SurfaceView?
+        if let surface = preferredAppearanceSurface {
+            let backgroundColor = surface.backgroundColor ?? surface.derivedConfig.backgroundColor
+            let alpha = surface.derivedConfig.backgroundOpacity.clamped(to: 0.001...1)
+            return NSColor(backgroundColor).withAlphaComponent(alpha)
+        }
 
+        let alpha = derivedConfig.backgroundOpacity.clamped(to: 0.001...1)
+        return derivedConfig.backgroundColor.withAlphaComponent(alpha)
+    }
+
+    /// Use the same terminal for the tab bar and Gustty sidebar colors.
+    var preferredAppearanceSurface: Ghostty.SurfaceView? {
+        if let terminalController, !terminalController.surfaceTree.isEmpty {
             // If our focused surface borders the top then we prefer its background color
             if let focusedSurface = terminalController.focusedSurface,
                let treeRoot = terminalController.surfaceTree.root,
                let focusedNode = treeRoot.node(view: focusedSurface),
                treeRoot.spatial().doesBorder(side: .up, from: focusedNode) {
-                surface = focusedSurface
+                return focusedSurface
             } else {
                 // If it doesn't border the top, we use the top-left leaf
-                surface = terminalController.surfaceTree.root?.leftmostLeaf()
-            }
-
-            if let surface {
-                let backgroundColor = surface.backgroundColor ?? surface.derivedConfig.backgroundColor
-                let alpha = surface.derivedConfig.backgroundOpacity.clamped(to: 0.001...1)
-                return NSColor(backgroundColor).withAlphaComponent(alpha)
+                return terminalController.surfaceTree.root?.leftmostLeaf()
             }
         }
-
-        let alpha = derivedConfig.backgroundOpacity.clamped(to: 0.001...1)
-        return derivedConfig.backgroundColor.withAlphaComponent(alpha)
+        return nil
     }
 
     func updateColorSchemeForSurfaceTree() {

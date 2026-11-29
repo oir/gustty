@@ -1,0 +1,145 @@
+import Foundation
+
+/// Only lifecycle metadata crosses the socket. Prompts, tool arguments/results,
+/// assistant messages, and transcript paths are deliberately not retained.
+struct GusttyCodexEvent: Codable, Sendable {
+    let name: String
+    let sessionID: String
+    var turnID: String?
+    var toolName: String?
+    var toolID: String?
+    var outcome: String?
+    var source: String?
+    var workingDirectory: String?
+    let emittedAt: TimeInterval
+
+    static let names = ["SessionStart", "SessionEnd", "UserPromptSubmit", "PreModelRequest",
+                        "PostModelRequest", "PreToolUse", "PermissionRequest", "PostToolUse", "Stop", "Interrupt"]
+
+    static func decodeHook(_ data: Data, now: TimeInterval, inheritedSession: String? = nil) throws -> Self? {
+        let value = try JSONSerialization.jsonObject(with: data)
+        guard let input = value as? [String: Any],
+              let name = input["hook_event_name"] as? String, names.contains(name),
+              let session = input["session_id"] as? String, validID(session) else { return nil }
+        // Subagents share their parent's session ID. Their own stops/tool calls
+        // must not overwrite the main agent's status.
+        if let agent = input["agent_id"] as? String, !agent.isEmpty { return nil }
+        if let inheritedSession, !inheritedSession.isEmpty, inheritedSession != session { return nil }
+        return .init(name: name, sessionID: session, turnID: input["turn_id"] as? String,
+                     toolName: input["tool_name"] as? String, toolID: input["tool_use_id"] as? String,
+                     outcome: input["status"] as? String, source: input["source"] as? String,
+                     workingDirectory: input["cwd"] as? String, emittedAt: now)
+    }
+
+    static func validID(_ value: String) -> Bool {
+        !value.isEmpty && value.utf8.count <= 256 && value.rangeOfCharacter(from: .controlCharacters) == nil
+    }
+}
+
+/// A conservative reducer: only an explicit new prompt starts a new turn. Late
+/// events from a finished turn cannot turn Done back into Working.
+struct GusttyCodexState: GusttyAgentState {
+    static let staleInterval: TimeInterval = 300
+    private(set) var sessionID: String?
+    private(set) var turnID: String?
+    private(set) var status: GusttyAgentStatus = .unknown
+    private(set) var detail: String? = "Waiting for hooks"
+    private(set) var lastEvent: TimeInterval = 0
+    private var turnEnded = false
+    private var waitingTools: Set<String> = []
+    private var asyncInputPending = false
+    private var permissionPending = false
+    private var restored = false
+
+    init(resuming session: GusttyAgentResume? = nil) {
+        guard let session else { return }
+        sessionID = session.sessionID
+        restored = true
+        (status, detail) = session.restoredState
+    }
+
+    mutating func apply(_ event: GusttyCodexEvent, now: TimeInterval) -> Bool {
+        guard GusttyCodexEvent.names.contains(event.name), GusttyCodexEvent.validID(event.sessionID),
+              event.emittedAt.isFinite, event.emittedAt > lastEvent,
+              now - event.emittedAt < 30, event.emittedAt - now < 5 else { return false }
+        if event.name != "SessionStart" && event.name != "SessionEnd" {
+            guard let turn = event.turnID, GusttyCodexEvent.validID(turn) else { return false }
+        }
+        if event.name == "SessionStart" {
+            if sessionID != event.sessionID {
+                self = Self()
+                sessionID = event.sessionID
+            }
+            lastEvent = event.emittedAt
+            if turnID == nil, !restored { detail = "Ready" }
+            return true
+        }
+        // Trust may be granted after SessionStart; the next prompt can bind it.
+        if sessionID == nil, event.name == "UserPromptSubmit" { sessionID = event.sessionID }
+        guard sessionID == event.sessionID else { return false }
+        if event.name == "SessionEnd" {
+            status = .unknown
+            detail = "Session ended"
+            turnEnded = true
+        } else {
+            guard let turn = event.turnID, GusttyCodexEvent.validID(turn) else { return false }
+            if event.name == "UserPromptSubmit" {
+                // A continuation can legitimately reuse a turn identifier.
+                turnID = turn
+                turnEnded = false
+                waitingTools.removeAll()
+                asyncInputPending = false
+                permissionPending = false
+                status = .working
+                detail = nil
+            } else {
+                guard turnID == turn, !turnEnded else { return false }
+                switch event.name {
+                case "PermissionRequest":
+                    // Codex's approval event has no tool-call ID. Keep it blocked
+                    // until the next model request, after the tool batch settles.
+                    permissionPending = true
+                case "PreToolUse":
+                    if event.toolName == "request_user_input", let id = event.toolID { waitingTools.insert(id) }
+                    if event.toolName == "request_user_input_async" { asyncInputPending = true }
+                case "PostToolUse":
+                    // An async question returns an acknowledgment immediately.
+                    // Its reply (or a superseding instruction) arrives through
+                    // UserPromptSubmit, even when it resumes the same turn.
+                    if let id = event.toolID { waitingTools.remove(id) }
+                case "PreModelRequest": permissionPending = false
+                case "PostModelRequest":
+                    if event.outcome == "failed" || event.outcome == "cancelled" {
+                        status = .unknown
+                        detail = "Model request did not complete"
+                        lastEvent = event.emittedAt
+                        return true
+                    }
+                case "Stop":
+                    // Finishing a turn does not answer a pending async question.
+                    status = asyncInputPending ? .blocked : .done
+                    detail = asyncInputPending ? "Needs input" : nil
+                    turnEnded = true
+                case "Interrupt":
+                    status = .unknown
+                    detail = "Interrupted"
+                    turnEnded = true
+                default: break
+                }
+                if !turnEnded {
+                    status = permissionPending || asyncInputPending || !waitingTools.isEmpty ? .blocked : .working
+                    detail = status == .blocked ? "Needs input" : nil
+                }
+            }
+        }
+        lastEvent = event.emittedAt
+        return true
+    }
+
+    mutating func expire(now: TimeInterval) {
+        if status == .working || status == .blocked, now - lastEvent >= Self.staleInterval {
+            status = .unknown
+            detail = "No recent report"
+        }
+    }
+}

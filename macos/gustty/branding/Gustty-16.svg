@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 256 256" role="img" aria-label="Moon gust">
+<title>Moon gust</title>
+<defs><linearGradient id="tile" x2=".65" y2="1"><stop stop-color="#1e3d6b"/><stop offset="1" stop-color="#12264a"/></linearGradient></defs>
+<rect x="16" y="16" width="224" height="224" rx="50" fill="url(#tile)"/><g fill="#f8f0dd"><path fill-rule="evenodd" d="M208 136A72 72 0 1 0 64 136A72 72 0 1 0 208 136ZM40 96H168V112H40ZM32 128H184V144H32ZM56 160H168V176H56Z"/><rect x="48" y="32" width="16" height="16" rx="3"/><rect x="80" y="32" width="16" height="16" rx="3"/><rect x="112" y="32" width="16" height="16" rx="3"/></g>
+</svg>

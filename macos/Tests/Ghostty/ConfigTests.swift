@@ -2,8 +2,65 @@ import Testing
 @testable import Ghostty
 import SwiftUI
 
+// Debug libghostty config cloning can exceed a test worker's stack. Match the
+// application's main-thread config lifecycle, which has a larger stack.
+@MainActor
 @Suite
 struct ConfigTests {
+    @Test(arguments: [false, true])
+    func gusttySettingsSurviveThemeFinalization(adaptive: Bool) throws {
+        let dark = try TemporaryConfig("background = 112233\n")
+        let light = try TemporaryConfig("background = eeeeee\n")
+        let theme = adaptive ? "dark:\(dark.temporaryFile.path),light:\(light.temporaryFile.path)"
+            : dark.temporaryFile.path
+        let config = try TemporaryConfig("""
+        theme = \(theme)
+        gustty-agent-icon = color
+        gustty-agent-label = provider
+        gustty-agent-show-folder = false
+        gustty-sidebar-width = 264
+        gustty-agent-sort = fixed
+        gustty-agent-status-display = both
+        """)
+        #expect(config.gustty.appearance == GusttyAppearance(agentIcon: .color, agentLabel: .provider,
+                                                              showFolder: false, sidebarWidth: 264, agentSort: .fixed,
+                                                              statusDisplay: .both))
+        #expect(config.errors.isEmpty)
+        // Exercise the ordinary app constructor too, not just the test helper.
+        let loaded = Ghostty.Config(at: config.temporaryFile.path)
+        #expect(loaded.gustty.appearance == config.gustty.appearance)
+        #expect(loaded.errors.isEmpty)
+        let clone = Ghostty.Config(clone: try #require(config.config), gustty: config.gustty)
+        try config.reload("theme = \(theme)\ngustty-agent-icon = none\n")
+        #expect(config.gustty.appearance.agentIcon == .none)
+        #expect(config.gustty.appearance.sidebarWidth == 180)
+        #expect(config.gustty.appearance.agentSort == .priority)
+        #expect(config.gustty.appearance.statusDisplay == .icons)
+        #expect(config.errors.isEmpty)
+        #expect(clone.gustty.appearance.agentIcon == .color)
+        #expect(clone.gustty.appearance.agentSort == .fixed)
+        #expect(clone.gustty.appearance.statusDisplay == .both)
+        #expect(clone.errors.isEmpty)
+    }
+
+    @Test func gusttySettingsReloadAndClonesKeepTheirSnapshot() throws {
+        let config = try TemporaryConfig("gustty-agent-icon = none\ngustty-sidebar-width = 240\n")
+        #expect(config.gustty.appearance.agentIcon == .none)
+        #expect(config.gustty.appearance.sidebarWidth == 240)
+        #expect(config.errors.isEmpty)
+        let clone = Ghostty.Config(clone: try #require(config.config), gustty: config.gustty)
+        try config.reload("gustty-agent-show-folder = false\n")
+        #expect(config.gustty.appearance.agentIcon == .color)
+        #expect(config.gustty.appearance.sidebarWidth == 180)
+        #expect(!config.gustty.appearance.showFolder)
+        #expect(clone.gustty.appearance.agentIcon == .none)
+        #expect(clone.errors.isEmpty)
+        try config.reload("gustty-agent-icon = monochrome\nunknown-key = true\n")
+        #expect(config.errors.count == 2)
+        #expect(config.errors.contains { $0.contains("expected color or none") })
+        #expect(config.errors.contains { $0.contains("unknown-key: unknown field") })
+    }
+
     // MARK: - Boolean Properties
 
     @Test func initialWindowDefaultsToTrue() throws {
@@ -129,11 +186,20 @@ struct ConfigTests {
     @Test func macosIconDefaultsToOfficial() throws {
         let config = try TemporaryConfig("")
         #expect(config.macosIcon == .official)
+        #expect(AppIcon(config: config) == nil)
+        #expect(config.macosCustomIcon == NSString("~/.config/gustty/Gustty.icns").expandingTildeInPath)
     }
 
-    @Test func macosIconFrameDefaultsToAluminum() throws {
-        let config = try TemporaryConfig("")
-        #expect(config.macosIconFrame == .aluminum)
+    @Test(arguments: ["blueprint", "chalkboard", "glass", "holographic", "microchip", "paper", "retro", "xray", "custom-style"])
+    func inheritedIconChoicesUseGusttyIcon(style: String) throws {
+        let config = try TemporaryConfig("""
+        macos-icon = \(style)
+        macos-icon-ghost-color = #ffffff
+        macos-icon-screen-color = #0000ff
+        """)
+        #expect(config.errors.isEmpty)
+        #expect(config.macosIcon == .official)
+        #expect(AppIcon(config: config) == nil)
     }
 
     @Test func macosWindowButtonsDefaultsToVisible() throws {
@@ -223,7 +289,7 @@ struct ConfigTests {
 
     // MARK: - Keybind
 
-    @MainActor @Test
+    @Test
     func uppercasedLetterShouldBeNormalized() throws {
         let config = try TemporaryConfig("""
         keybind=cmd+L=goto_split:left
@@ -238,7 +304,7 @@ struct ConfigTests {
         #expect(shortcut2 == .init("ä", modifiers: [.command]))
     }
 
-    @MainActor @Test
+    @Test
     func emptyConfigShouldBeHaveDefaultShortcut() throws {
         let config = try TemporaryConfig("")
         let newWindow = try #require(config.keyboardShortcut(for: "new_window"))

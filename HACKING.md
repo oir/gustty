@@ -1,8 +1,12 @@
 # Developing Ghostty
 
+> This is the upstream Ghostty development guide, preserved for reference.
+> Contribution policies here apply to Ghostty. For Gustty build and test
+> instructions, see [Developing Gustty](macos/gustty/HACKING.md).
+
 This document describes the technical details behind Ghostty's development.
 If you'd like to open any pull requests or would like to implement new features
-into Ghostty, please make sure to read our ["Contributing to Ghostty"](CONTRIBUTING.md)
+into Ghostty, please make sure to read our ["Contributing to Ghostty"](https://github.com/ghostty-org/ghostty/blob/main/CONTRIBUTING.md)
 document first.
 
 To start development on Ghostty, you need to build Ghostty from a Git checkout,
@@ -86,7 +90,7 @@ produced.
 
 > [!WARNING]
 >
-> All AI assistance usage [must be disclosed](https://github.com/ghostty-org/ghostty/blob/main/CONTRIBUTING.md#ai-assistance-notice)
+> All AI assistance usage [must be disclosed](https://github.com/ghostty-org/ghostty/blob/main/AI_POLICY.md)
 > and we expect contributors to understand the code that is produced and
 > be able to answer questions about it. If you don't understand the
 > code produced, feel free to disclose that, but if it has problems, we

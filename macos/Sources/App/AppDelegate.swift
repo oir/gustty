@@ -38,6 +38,7 @@ class AppDelegate: NSObject,
     @IBOutlet private var menuOpenConfig: NSMenuItem?
     @IBOutlet private var menuReloadConfig: NSMenuItem?
     @IBOutlet private var menuSecureInput: NSMenuItem?
+    @IBOutlet private var menuHide: NSMenuItem?
     @IBOutlet private var menuQuit: NSMenuItem?
 
     @IBOutlet private var menuNewWindow: NSMenuItem?
@@ -187,10 +188,13 @@ class AppDelegate: NSObject,
 
     private let appIconUpdater = AppIconUpdater()
 
+    private var gusttyControlServer: GusttyControlServer?
+    var gusttyKeybindingEvents = GusttyKeybindingEvents()
+
     @MainActor private lazy var menuShortcutManager = Ghostty.MenuShortcutManager()
 
     override init() {
-#if DEBUG
+#if DEBUG || GUSTTY_LOCAL_BUILD
         ghostty = Ghostty.App(configPath: ProcessInfo.processInfo.environment["GHOSTTY_CONFIG_PATH"])
 #else
         ghostty = Ghostty.App()
@@ -203,6 +207,19 @@ class AppDelegate: NSObject,
     // MARK: - NSApplicationDelegate
 
     func applicationWillFinishLaunching(_ notification: Notification) {
+        if GusttyWindowController.isEnabled {
+            NotificationCenter.default.addObserver(self, selector: #selector(gusttyDidFinishRestoringWindows),
+                                                   name: NSApplication.didFinishRestoringWindowsNotification, object: NSApp)
+        }
+        // Nib labels are shared with upstream builds; use this build's app name.
+        let appName = AppInfo.displayName
+        NSApp.mainMenu?.items.first?.title = appName
+        NSApp.mainMenu?.items.first?.submenu?.title = appName
+        menuAbout?.title = "About \(appName)"
+        menuHide?.title = "Hide \(appName)"
+        menuQuit?.title = "Quit \(appName)"
+        menuSetAsDefaultTerminal?.title = "Make \(appName) the Default Terminal"
+
         #if DEBUG
         if
             let suite = UserDefaults.ghosttySuite,
@@ -228,7 +245,26 @@ class AppDelegate: NSObject,
         ])
     }
 
+    @MainActor @objc private func gusttyDidFinishRestoringWindows(_ notification: Notification) {
+        GusttyLegacyRestoration.shared.finish()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        #if DEBUG || GUSTTY_LOCAL_BUILD
+        // Local Gustty builds expose their own endpoint; distribution Ghostty
+        // builds retain upstream behavior. Explicit paths support isolated tests.
+        if ProcessInfo.processInfo.environment["GUSTTY_DISABLE_CONTROL"] != "1" {
+            let path = ProcessInfo.processInfo.environment["GUSTTY_SOCKET"] ?? GusttyControlSocket.defaultPath()
+            do {
+                gusttyControlServer = try GusttyControlServer(path: path) { request in
+                    await GusttyControlRouter.execute(request)
+                }
+                GusttyIntegrationStore.shared.controlAvailable = true
+            } catch {
+                Self.logger.error("Gustty control unavailable: \(String(describing: error), privacy: .public)")
+            }
+        }
+        #endif
         // System settings overrides
         UserDefaults.ghostty.register(defaults: [
             // Disable this so that repeated key events make it through to our terminal views.
@@ -258,7 +294,7 @@ class AppDelegate: NSObject,
         // Setup a local event monitor for app-level keyboard shortcuts. See
         // localEventHandler for more info why.
         _ = NSEvent.addLocalMonitorForEvents(
-            matching: [.keyDown],
+            matching: [.keyDown, .keyUp],
             handler: localEventHandler)
 
         // Notifications
@@ -322,7 +358,8 @@ class AppDelegate: NSObject,
                 actions: actions,
                 intentIdentifiers: [],
                 options: [.customDismissAction]
-            )
+            ),
+            GusttyAgentNotifications.notificationCategory,
         ])
         center.delegate = self
 
@@ -345,6 +382,9 @@ class AppDelegate: NSObject,
 
         // Setup our menu
         setupMenuImages()
+        setupGusttyAgentNavigation()
+        setupGusttyExtensionInstaller()
+        setupGusttyIntegrationHealth()
 
         // Setup signal handlers
         setupSignals()
@@ -379,6 +419,9 @@ class AppDelegate: NSObject,
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
+        if GusttyWindowController.isEnabled {
+            GusttyTerminalRegistry.shared.focusChanges.send()
+        }
         // If we're back manually then clear the hidden state because macOS handles it.
         self.hiddenState = nil
 
@@ -405,6 +448,10 @@ class AppDelegate: NSObject,
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let windows = NSApplication.shared.windows
         if windows.isEmpty { return .terminateNow }
+
+        // Native extensions participate even when the shell is idle or an
+        // updater/system quit would otherwise skip the process-only warning.
+        if GusttyForegroundUtilityStore.shared.hasUnsavedChanges { return terminate() }
 
         // If we've already accepted to install an update, then we don't need to
         // confirm quit. The user is already expecting the update to happen.
@@ -437,6 +484,8 @@ class AppDelegate: NSObject,
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        GusttyForegroundUtilityStore.shared.prepareForTermination()
+        gusttyControlServer?.stop()
         // We have no notifications we want to persist after death,
         // so remove them all now. In the future we may want to be
         // more selective and only remove surface-targeted notifications.
@@ -569,7 +618,7 @@ class AppDelegate: NSObject,
             // may want to show this as a sheet on the focused window (especially if we're
             // opening a tab). I'm not sure.
             let alert = NSAlert()
-            alert.messageText = "Allow Ghostty to execute \"\(filename)\"?"
+            alert.messageText = "Allow \(AppInfo.displayName) to execute \"\(filename)\"?"
             alert.addButton(withTitle: "Allow")
             alert.addButton(withTitle: "Cancel")
             alert.alertStyle = .warning
@@ -632,6 +681,9 @@ class AppDelegate: NSObject,
         case .keyDown:
             localEventKeyDown(event)
 
+        case .keyUp:
+            MainActor.assumeIsolated { handleGusttyKeybinding(event) } ? nil : event
+
         default:
             event
         }
@@ -649,6 +701,10 @@ class AppDelegate: NSObject,
             window.toggleTabOverview(nil)
             return nil
         }
+
+        // Local event monitors run on the main thread, before a terminal or
+        // native utility editor can turn an app shortcut into input.
+        if MainActor.assumeIsolated({ handleGusttyKeybinding(event) }) { return nil }
 
         // If we have a main window then we don't process any of the keys
         // because we let it capture and propagate.
@@ -864,6 +920,10 @@ class AppDelegate: NSObject,
         // Config could change keybindings, so update everything that depends on that
         DispatchQueue.main.async {
             self.syncMenuShortcuts(config)
+            if GusttyWindowController.isEnabled {
+                GusttyAgentStore.shared.configureNotifications(config.gustty.notifications)
+                GusttyIntegrationStore.shared.versionChecks = config.gustty.versionChecks
+            }
         }
         TerminalController.all.forEach { $0.relabelTabs() }
 
@@ -967,6 +1027,9 @@ class AppDelegate: NSObject,
 
     func application(_ app: NSApplication, didDecodeRestorableState coder: NSCoder) {
         Self.logger.debug("application will restore window state")
+        if ghostty.config.windowSaveState != "never" {
+            GusttyLegacyRestoration.shared.decode(with: coder)
+        }
 
         // Decode our quick terminal state.
         if ghostty.config.windowSaveState != "never",
@@ -982,6 +1045,15 @@ class AppDelegate: NSObject,
         didReceive: UNNotificationResponse,
         withCompletionHandler: () -> Void
     ) {
+        if didReceive.notification.request.content.categoryIdentifier == GusttyAgentNotifications.category {
+            let identifier = didReceive.notification.request.identifier
+            let action = didReceive.actionIdentifier
+            Task { @MainActor in
+                await GusttyAgentStore.shared.respondToNativeNotification(identifier, action: action)
+            }
+            withCompletionHandler()
+            return
+        }
         ghostty.handleUserNotification(response: didReceive)
         withCompletionHandler()
     }
@@ -989,8 +1061,15 @@ class AppDelegate: NSObject,
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent: UNNotification,
-        withCompletionHandler: (UNNotificationPresentationOptions) -> Void
+        withCompletionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
+        if willPresent.request.content.categoryIdentifier == GusttyAgentNotifications.category {
+            let identifier = willPresent.request.identifier
+            Task { @MainActor in
+                withCompletionHandler(GusttyAgentStore.shared.nativePresentationOptions(for: identifier))
+            }
+            return
+        }
         let shouldPresent = ghostty.shouldPresentNotification(notification: willPresent)
         let options: UNNotificationPresentationOptions = shouldPresent ? [.banner, .sound] : []
         withCompletionHandler(options)
@@ -1301,6 +1380,20 @@ extension AppDelegate {
 
         // Dock menu
         reloadDockMenu()
+        syncGusttyKeybindings(config)
+    }
+
+    @MainActor func syncGusttyKeybindings(_ config: Ghostty.Config) {
+        guard GusttyWindowController.isEnabled else { return }
+        for (action, identifier) in [
+            (GusttyKeybindings.previousAgentAction, "gustty-focus-previous-agent"),
+            (GusttyKeybindings.nextAgentAction, "gustty-focus-next-agent"),
+            (GusttyKeybindings.attentionAction, "gustty-focus-next-attention"),
+            (GusttyKeybindings.backToTerminalAction, "gustty-back-to-terminal")
+        ] {
+            let item = NSApp.windowsMenu?.items.first { $0.identifier?.rawValue == identifier }
+            menuShortcutManager.syncMenuShortcut(config, action: action, menuItem: item)
+        }
     }
 
     @MainActor private func syncMenuShortcut(_ config: Ghostty.Config, action: String, menuItem: NSMenuItem?) {
@@ -1348,7 +1441,7 @@ extension AppDelegate {
                 let alert = NSAlert()
                 alert.messageText = "Failed to Set Default Terminal"
                 alert.informativeText = """
-                Ghostty could not be set as the default terminal application.
+                \(AppInfo.displayName) could not be set as the default terminal application.
 
                 Error: \(error.localizedDescription)
                 """
@@ -1364,6 +1457,15 @@ extension AppDelegate {
 extension AppDelegate: NSMenuItemValidation {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
+        case #selector(focusNextAgent(_:)), #selector(focusPreviousAgent(_:)), #selector(focusNextAgentNeedingAttention(_:)):
+            return canFocusNextAgent
+
+        case #selector(backToTerminal(_:)):
+            return canGoBackToTerminal
+
+        case #selector(checkGusttyIntegrations(_:)):
+            return canCheckGusttyIntegrations
+
         case #selector(setAsDefaultTerminal(_:)):
             return NSWorkspace.shared.defaultTerminal != Bundle.main.bundleURL
 
@@ -1410,8 +1512,9 @@ extension AppDelegate {
         if controllersNeedConfirmation.count == 1 {
             Task {
                 let response = await controllersNeedConfirmation[0].confirmCloseAsync(
-                    messageText: "Quit Ghostty?",
-                    informativeText: "The terminal still has a running process. If you quit, the process will be killed.",
+                    messageText: "Quit \(AppInfo.displayName)?",
+                    informativeText: controllersNeedConfirmation[0].gusttyCloseWarning
+                        ?? "The terminal still has a running process. If you quit, the process will be killed.",
                     confirmButtonTitle: "Terminate",
                 )
 
@@ -1425,7 +1528,7 @@ extension AppDelegate {
             return .terminateLater
         } else {
             let alert = NSAlert.reviewWindowsAlert(
-                messageText: "You have \(controllersNeedConfirmation.count) windows with running processes. Do you want to review these windows before quitting?"
+                messageText: "You have \(controllersNeedConfirmation.count) windows with running processes or unsaved changes. Do you want to review these windows before quitting?"
             )
 
             switch alert.runModal() {
@@ -1444,8 +1547,9 @@ extension AppDelegate {
         Task {
             for controller in controllers {
                 let response = await controller.confirmCloseAsync(
-                    messageText: "Quit Ghostty?",
-                    informativeText: "The terminal still has a running process. If you quit, the process will be killed.",
+                    messageText: "Quit \(AppInfo.displayName)?",
+                    informativeText: controller.gusttyCloseWarning
+                        ?? "The terminal still has a running process. If you quit, the process will be killed.",
                     confirmButtonTitle: "Terminate",
                 )
 

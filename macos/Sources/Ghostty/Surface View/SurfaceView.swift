@@ -174,7 +174,7 @@ extension Ghostty {
     struct SurfaceRendererUnhealthyView: View {
         var body: some View {
             HStack {
-                Image("AppIconImage")
+                appIconImage()
                     .resizable()
                     .scaledToFit()
                     .frame(width: 128, height: 128)
@@ -196,7 +196,7 @@ extension Ghostty {
     struct SurfaceErrorView: View {
         var body: some View {
             HStack {
-                Image("AppIconImage")
+                appIconImage()
                     .resizable()
                     .scaledToFit()
                     .frame(width: 128, height: 128)
@@ -589,6 +589,9 @@ extension Ghostty {
 
         /// Environment variables to set for the terminal
         var environmentVariables: [String: String] = [:]
+
+        /// App-owned, one-shot restoration identity; never inherited by new panes.
+        var gusttyResumeToken: UUID?
 
         /// Extra input to send as stdin
         var initialInput: String?
@@ -1106,7 +1109,11 @@ extension Ghostty {
                 _ = from.resignFirstResponder()
             }
 
-            window.makeFirstResponder(to)
+            if let utility = to.gusttyForegroundUtility {
+                if !utility.pane.isFocused { window.makeFirstResponder(utility.pane) }
+            } else {
+                window.makeFirstResponder(to)
+            }
         }
 
         let queue = DispatchQueue.main

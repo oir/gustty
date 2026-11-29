@@ -1,6 +1,20 @@
 import Cocoa
 
-class QuickTerminalWindow: NSPanel {
+class QuickTerminalWindow: NSPanel, GusttyFocusTrackingWindow {
+    let gusttyFocusSelection = GusttyFocusSelection()
+
+    @discardableResult
+    override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+        let accepted = super.makeFirstResponder(responder)
+        if accepted { GusttySplitFocus.didSelect(in: self) }
+        return accepted
+    }
+
+    override func resignKey() {
+        GusttySplitFocus.supersede(in: self)
+        super.resignKey()
+    }
+
     // Both of these must be true for windows without decorations to be able to
     // still become key/main and receive events.
     override var canBecomeKey: Bool { return true }

@@ -15,17 +15,21 @@ extension TerminalRestorableState {
         let effectiveFullscreenMode: FullscreenMode?
         let tabColor: TerminalTabColor?
         let titleOverride: String?
+
+        // MARK: - Version 8 (Gustty workspace membership)
+        var gustty: GusttyWindowRestoration?
     }
 }
 
 extension TerminalRestorableState.InternalState where ViewType == Ghostty.SurfaceView {
-    init(from controller: TerminalController) {
+    @MainActor init(from controller: TerminalController) {
         self.init(
             focusedSurface: controller.focusedSurface?.id.uuidString,
             surfaceTree: controller.surfaceTree,
             effectiveFullscreenMode: controller.fullscreenStyle?.fullscreenMode,
             tabColor: (controller.window as? TerminalWindow)?.tabColor,
             titleOverride: controller.titleOverride,
+            gustty: GusttyWindowController.isEnabled ? .init(tabID: controller.gusttyTabID) : nil,
         )
     }
 }

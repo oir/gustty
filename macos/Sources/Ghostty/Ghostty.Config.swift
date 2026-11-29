@@ -18,8 +18,13 @@ extension Ghostty {
         /// True if the configuration is loaded
         var loaded: Bool { config != nil }
 
+        /// App-owned settings travel with clones without re-reading config files.
+        private(set) var gustty = GusttyConfig()
+
         /// Return the errors found while loading the configuration.
-        var errors: [String] {
+        var errors: [String] { gustty.errors(in: rawDiagnostics) }
+
+        private var rawDiagnostics: [String] {
             guard let cfg = self.config else { return [] }
 
             var diags: [String] = []
@@ -33,73 +38,83 @@ extension Ghostty {
             return diags
         }
 
-        init(config: ghostty_config_t?) {
+        init(config: ghostty_config_t?, gustty: GusttyConfig? = nil, finalize: Bool = false) {
             self.config = config
+            #if DEBUG || GUSTTY_LOCAL_BUILD
+            self.gustty = gustty ?? GusttyConfig(diagnostics: rawDiagnostics)
+            #endif
+            // Capture app settings while native diagnostics still have source
+            // locations. Theme finalization replays arguments without locations.
+            if finalize, let config { ghostty_config_finalize(config) }
         }
 
         convenience init(at path: String? = nil, finalize: Bool = true) {
-            self.init(config: Self.loadConfig(at: path, finalize: finalize))
+            self.init(config: Self.loadConfig(at: path), finalize: finalize)
+            // Log the same diagnostics the native configuration-error window uses.
+            for error in errors {
+                logger.warning("config error: \(error, privacy: .public)")
+            }
         }
 
-        convenience init(clone config: ghostty_config_t) {
-            self.init(config: ghostty_config_clone(config))
+        convenience init(clone config: ghostty_config_t, gustty: GusttyConfig) {
+            self.init(config: ghostty_config_clone(config), gustty: gustty)
         }
 
-        func clone(config: ghostty_config_t) {
+        func clone(config: ghostty_config_t, finalize: Bool = false) {
             self.config = config
+            #if DEBUG || GUSTTY_LOCAL_BUILD
+            gustty = GusttyConfig(diagnostics: rawDiagnostics)
+            #endif
+            if finalize { ghostty_config_finalize(config) }
         }
 
         deinit {
             self.config = nil
         }
 
-        /// Initializes a new configuration and loads all the values.
+        /// Loads original files into a new config. The Swift wrapper captures app
+        /// settings before finalizing it, since themes discard source locations.
         /// - Parameters:
         ///   - path: An optional preferred config file path. Pass `nil` to load the default configuration files.
-        ///   - finalize: Whether to finalize the configuration to populate default values.
-        static func loadConfig(at path: String?, finalize: Bool) -> ghostty_config_t? {
+        static func loadConfig(at path: String?) -> ghostty_config_t? {
             // Initialize the global configuration.
             guard let cfg = ghostty_config_new() else {
                 logger.critical("ghostty_config_new failed")
                 return nil
             }
 
-            // Load our configuration from files, CLI args, and then any referenced files.
-            if let path {
-                ghostty_config_load_file(cfg, path)
+            let useGusttyLayers: Bool
+            #if DEBUG || GUSTTY_LOCAL_BUILD
+            useGusttyLayers = path == nil
+            #else
+            useGusttyLayers = false
+            #endif
+
+            if useGusttyLayers {
+                do {
+                    try GusttyConfigLoader.load(into: cfg, loadArguments: {
+                        if !isRunningInXcode() { ghostty_config_load_cli_args($0) }
+                    })
+                } catch {
+                    logger.error("failed to load Gustty configuration: \(error.localizedDescription, privacy: .public)")
+                    ghostty_config_free(cfg)
+                    return nil
+                }
             } else {
-                ghostty_config_load_default_files(cfg)
+                // Explicit paths stay isolated from both personal file layers.
+                // Distribution builds retain upstream loading behavior.
+                if let path {
+                    ghostty_config_load_file(cfg, path)
+                } else {
+                    ghostty_config_load_default_files(cfg)
+                }
+                if !isRunningInXcode() { ghostty_config_load_cli_args(cfg) }
+                ghostty_config_load_recursive_files(cfg)
             }
-
-            // We only load CLI args when not running in Xcode because in Xcode we
-            // pass some special parameters to control the debugger.
-            if !isRunningInXcode() {
-                ghostty_config_load_cli_args(cfg)
-            }
-
-            ghostty_config_load_recursive_files(cfg)
 
             // TODO: we'd probably do some config loading here... for now we'd
             // have to do this synchronously. When we support config updating we can do
             // this async and update later.
-
-            if finalize {
-                // Finalize will make our defaults available.
-                ghostty_config_finalize(cfg)
-            }
-            // Log any configuration errors. These will be automatically shown in a
-            // pop-up window too.
-            let diagsCount = ghostty_config_diagnostics_count(cfg)
-            if diagsCount > 0 {
-                logger.warning("config error: \(diagsCount, privacy: .public) configuration errors on reload")
-                var diags: [String] = []
-                for i in 0..<diagsCount {
-                    let diag = ghostty_config_get_diagnostic(cfg, UInt32(i))
-                    let message = String(cString: diag.message)
-                    diags.append(message)
-                    logger.warning("config error: \(message, privacy: .public)")
-                }
-            }
 
             return cfg
         }
@@ -117,6 +132,9 @@ extension Ghostty {
         }
 
         func keybindTrigger(for action: String) -> ghostty_input_trigger_s? {
+            #if DEBUG || GUSTTY_LOCAL_BUILD
+            if let action = GusttyKeybindings.Action(action) { return gustty.keybindings.menuTrigger(for: action) }
+            #endif
             guard let config else { return nil }
             return ghostty_config_trigger(config, action, UInt(action.lengthOfBytes(using: .utf8)))
         }
@@ -399,11 +417,13 @@ extension Ghostty {
             guard ghostty_config_get(config, &v, key, UInt(key.lengthOfBytes(using: .utf8))) else { return defaultValue }
             guard let ptr = v else { return defaultValue }
             let str = String(cString: ptr)
+            // The upstream parser accepts Ghostty's built-in styles. Gustty
+            // does not ship that artwork, so those choices use our bundle icon.
             return MacOSIcon(rawValue: str) ?? defaultValue
         }
 
         var macosCustomIcon: String {
-            let defaultValue = NSString("~/.config/ghostty/Ghostty.icns").expandingTildeInPath
+            let defaultValue = NSString("~/.config/gustty/Gustty.icns").expandingTildeInPath
             guard let config = self.config else { return defaultValue }
             var v: UnsafePointer<Int8>?
             let key = "macos-custom-icon"
@@ -411,35 +431,6 @@ extension Ghostty {
             guard let ptr = v else { return defaultValue }
             guard let path = NSString(utf8String: ptr) else { return defaultValue }
             return path.expandingTildeInPath
-        }
-
-        var macosIconFrame: MacOSIconFrame {
-            let defaultValue = MacOSIconFrame.aluminum
-            guard let config = self.config else { return defaultValue }
-            var v: UnsafePointer<Int8>?
-            let key = "macos-icon-frame"
-            guard ghostty_config_get(config, &v, key, UInt(key.lengthOfBytes(using: .utf8))) else { return defaultValue }
-            guard let ptr = v else { return defaultValue }
-            let str = String(cString: ptr)
-            return MacOSIconFrame(rawValue: str) ?? defaultValue
-        }
-
-        var macosIconGhostColor: NSColor? {
-            guard let config = self.config else { return nil }
-            var v: ghostty_config_color_s = .init()
-            let key = "macos-icon-ghost-color"
-            guard ghostty_config_get(config, &v, key, UInt(key.lengthOfBytes(using: .utf8))) else { return nil }
-            return .init(ghostty: v)
-        }
-
-        var macosIconScreenColor: [NSColor]? {
-            guard let config = self.config else { return nil }
-            var v: ghostty_config_color_list_s = .init()
-            let key = "macos-icon-screen-color"
-            guard ghostty_config_get(config, &v, key, UInt(key.lengthOfBytes(using: .utf8))) else { return nil }
-            guard v.len > 0 else { return nil }
-            let buffer = UnsafeBufferPointer(start: v.colors, count: v.len)
-            return buffer.map { .init(ghostty: $0) }
         }
 
         var macosHidden: MacHidden {
@@ -473,6 +464,29 @@ extension Ghostty {
                 green: Double(color.g) / 255,
                 blue: Double(color.b) / 255
             )
+        }
+
+        var foregroundColor: Color {
+            var color: ghostty_config_color_s = .init()
+            let key = "foreground"
+            guard let config = self.config,
+                  ghostty_config_get(config, &color, key, UInt(key.utf8.count)) else {
+                return Color(NSColor.labelColor)
+            }
+            return Color(NSColor(ghostty: color))
+        }
+
+        var gusttyTheme: GusttyTheme {
+            var palette = ghostty_config_palette_s()
+            let key = "palette"
+            guard let config = self.config,
+                  ghostty_config_get(config, &palette, key, UInt(key.utf8.count)) else {
+                return GusttyTheme(background: NSColor(backgroundColor), foreground: NSColor(foregroundColor))
+            }
+            let colors = withUnsafeBytes(of: palette.colors) {
+                $0.bindMemory(to: ghostty_config_color_s.self).map { NSColor(ghostty: $0) }
+            }
+            return GusttyTheme(background: NSColor(backgroundColor), foreground: NSColor(foregroundColor), palette: colors)
         }
 
         var backgroundOpacity: Double {

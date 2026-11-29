@@ -1,0 +1,3 @@
+# Preserve upstream notice bytes, including line endings and whitespace.
+notices/** -text -whitespace linguist-vendored
+ThirdPartyNotices.txt -whitespace linguist-generated

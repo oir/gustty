@@ -1,19 +1,17 @@
 import AppKit
 
 class DockTilePlugin: NSObject, NSDockTilePlugIn {
-    // WARNING: An instance of this class is alive as long as Ghostty's icon is
-    // in the doc (running or not!), so keep any state and processing to a
+    // WARNING: An instance of this class is alive as long as Gustty's icon is
+    // in the Dock (running or not!), so keep any state and processing to a
     // minimum to respect resource usage.
 
     private let pluginBundle = Bundle(for: DockTilePlugin.self)
 
-    // Separate defaults based on debug vs release builds so we can test icons
-    // without messing up releases.
-    #if DEBUG
-    private let ghosttyUserDefaults = UserDefaults(suiteName: "com.mitchellh.ghostty.debug")
-    #else
-    private let ghosttyUserDefaults = UserDefaults(suiteName: "com.mitchellh.ghostty")
-    #endif
+    // The plugin lives at App.app/Contents/PlugIns/DockTilePlugin.plugin.
+    // Use the containing app's identity, including isolated/local builds.
+    private lazy var appBundle = Bundle(url: pluginBundle.bundleURL
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent())
+    private lazy var ghosttyUserDefaults = appBundle?.bundleIdentifier.flatMap { UserDefaults(suiteName: $0) }
 
     private var iconChangeObserver: Any?
 
@@ -39,7 +37,8 @@ class DockTilePlugin: NSObject, NSDockTilePlugIn {
     }
 
     private func iconDidChange(_ newIcon: AppIcon?, dockTile: NSDockTile) {
-        guard let appIcon = newIcon?.image(in: pluginBundle) else {
+        // The bundled alternative is read from the containing app.
+        guard let appBundle, let appIcon = newIcon?.image(in: appBundle) else {
             resetIcon(dockTile: dockTile)
             return
         }
@@ -49,20 +48,8 @@ class DockTilePlugin: NSObject, NSDockTilePlugIn {
 
     /// Reset the application icon and dock tile icon to the default.
     private func resetIcon(dockTile: NSDockTile) {
-        let appIcon: NSImage?
-        if #available(macOS 26.0, *) {
-            #if DEBUG
-            // Use the `Blueprint` icon to distinguish Debug from Release builds.
-            appIcon = pluginBundle.image(forResource: "BlueprintImage")!
-            #else
-            // Reset to Ghostty.icon
-            appIcon = nil
-            #endif
-        } else {
-            // Use the bundled icon to keep the corner radius consistent with pre-Tahoe apps.
-            appIcon = pluginBundle.image(forResource: "AppIconImage")!
-        }
-        dockTile.setIcon(appIcon)
+        // Clearing the override restores the containing app's Gustty icon.
+        dockTile.setIcon(nil)
     }
 }
 

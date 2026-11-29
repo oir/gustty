@@ -1,0 +1,540 @@
+# Developing Gustty
+
+Gustty's application code lives in the existing macOS targets. Use this guide
+for Gustty builds and development. The preserved upstream
+[Developing Ghostty](../../HACKING.md) guide covers shared toolchain requirements
+and technical conventions; its contribution policies apply to Ghostty.
+For installation and configuration, see the
+[usage guide](../../README.md); for test commands and live-provider checks, see the
+[test guide](../../test/gustty/README.md).
+
+## Architecture boundary
+
+Keep libghostty's implementation and interfaces unchanged from the selected
+upstream revision. Keep provider interpretation and Gustty behavior in Swift.
+The hook-free investigation found status and restoration gaps; migration and the
+proposed OSC 7501 bridge are deferred. Current provider hooks remain supported.
+
+Other UI, agent tracking, utility and CLI features use the existing interfaces.
+Swift wrappers under `macos/Sources/Ghostty/` are application code; Codex wrappers
+under `src/shell-integration/` are shipped shell resources. The full boundary is in
+[AGENTS.md](../../AGENTS.md#gustty-architecture-boundary).
+
+AppKit owns windows, native tab groups, tab transfers and fullscreen. Gustty
+adds panes and per-window sidebars without introducing a separate spaces layer.
+Agent identity/state remains shared across windows so native tab moves keep
+tracking intact.
+
+For baseline comparisons, `GUSTTY_DISABLE_SIDEBAR=1` hides the sidebar and toast
+overlay without disabling tracking or CLI control.
+
+Sidebar provider icons use the supplied LobeHub color artwork from Herdr's icon
+catalog. Keep their original rendering and the Codex tile/gradient; theme colors
+apply to sidebar text and status indicators. `gustty-agent-icon` accepts `color`
+(the default) or `none`. Provider attribution ships in
+[ProviderIconNotices.txt](../Sources/Features/Gustty/ProviderIconNotices.txt) and
+the combined app notices.
+
+## Local builds
+
+Install the [build prerequisites](../../README.md#local-build-for-daily-use)
+first: the pinned Zig version, full Xcode with its SDK and Metal Toolchain, and
+Nushell. The build and install commands do not require Python.
+
+Run from the repository root:
+
+```sh
+./macos/gustty/build.sh
+./macos/gustty/build.sh --release
+# Optional fallback for Zig dependency-download TLS failures:
+./macos/gustty/build.sh --fetch-with-curl
+```
+
+The helper builds native GhosttyKit/resources with Zig, then the app through
+`macos/build.nu`. Debug is the default. `--release` selects a fast Zig core,
+`ReleaseLocal` Swift optimization and disabled coverage. Switching modes refreshes
+the shared framework; use the helper so the core and app match. The curl fallback
+checks each package against its pinned Zig hash without modifying manifests or
+disabling TLS verification.
+
+| Configuration | Bundle ID               | Output                                             |
+| ------------- | ----------------------- | -------------------------------------------------- |
+| Debug         | `local.gustty.debug`   | `macos/build/Debug/Gustty.app` (`Gustty[DEBUG]`) |
+| ReleaseLocal  | `local.gustty.release` | `macos/build/ReleaseLocal/Gustty.app` (`Gustty`) |
+| Release       | `local.gustty.release` | `macos/build/Release/Gustty.app` (`Gustty`) |
+
+All configurations use ad-hoc signing, disabled automatic updates and the
+`Contents/MacOS/gustty` executable. The target and Swift module retain upstream
+names. `Release` now has the same Gustty app settings and feature flag as
+`ReleaseLocal`; the build/install helper continues to use `ReleaseLocal`.
+
+`macos/build.nu` stamps all three configurations with a UTC build number
+(`YYYYMMDD.HHMMSS`) before Xcode processes and signs the bundle. It changes on
+rebuilds even when the commit is unchanged, so macOS can distinguish updated
+bundles instead of repeatedly seeing build `1`. Reused build numbers can leave
+Notification Center displaying an old icon. About Gustty shows this number
+alongside the commit.
+
+Every configuration selects the layered `Gustty.icon` document, which Xcode
+compiles into the asset catalog and from which it also generates `Gustty.icns`
+for earlier macOS versions. macOS draws that icon itself, in the user's icon
+style, so the app leaves its Dock tile alone unless another icon is chosen.
+The [branding](branding) folder keeps the icon document, editable SVG masters
+and a generator for the fallback image, the bundled woodblock alternative and
+the inherited platforms' images. After changing any of the artwork, run
+`swift macos/gustty/branding/generate.swift`; its comments explain why the
+woodblock print needs WebKit and Icon Composer's command-line tool.
+The Dark appearance in `Gustty.icon` is set by hand, with a deeper tile and the
+moon kept cream. Left to itself, macOS turns the moon indigo on black.
+`Gustty.svg`, `Gustty-32.svg` and `Gustty-16.svg` are single pictures of the
+same icon, for 48 pixels and larger, for 24 and 32 pixels, and for 16 pixels.
+Keep them in step with the layers, and keep the 16-pixel one on its grid of 16
+units per pixel. The app and Dock plugin do
+not bundle Ghostty's original, alternate or color-customization artwork.
+`gustty-app-icon = woodblock` selects the alternative, which lives only in the
+app's asset catalog. The Dock plugin reads its containing app's preferences,
+including isolated test identities, loads that image from the containing app,
+and otherwise resets to the Gustty bundle icon. Saved built-in Ghostty styles
+are discarded. User-supplied images still work through `macos-icon = custom` and
+`macos-custom-icon` and take precedence while the file can be read; the default
+path is `~/.config/gustty/Gustty.icns`. The unchanged upstream config parser
+accepts Ghostty's other styles, but the Swift app maps them to its default icon
+and ignores the frame/ghost/screen color options.
+When old build products contain `Ghostty.icns` or a Dock-plugin asset catalog,
+`macos/build.nu` recreates only that configuration's app and Dock-plugin products
+before rebuilding. Other products, logs and test evidence are retained. This
+removes stale artwork before signing; subsequent builds stay incremental.
+
+The build helper compiles and packages the app without running validation or
+requiring Python. Logs are in `macos/build/gustty/logs/CONFIGURATION/`.
+Building and installing also work from source archives without `.git`; About
+Gustty reports commit `unknown` in that case. Checkouts and Git worktrees retain
+their commit and dirty-state information. An archive inside another repository
+does not use that enclosing repository's revision.
+The optional `--fetch-with-curl` fallback requires `python3`.
+`--release --install` uses the [Nushell installer](install.nu), which checks the
+bundle identity and signature before replacing an installed copy. It stages a
+fresh copy and restores the previous installation if replacement fails;
+registration cleanup also runs in Nushell. Neither operation requires Python.
+
+Xcode registers macOS build products with Launch Services. After a successful
+Release or ReleaseLocal `build` or `build-for-testing`, `macos/build.nu` unregisters that
+output and refreshes `~/Applications/Gustty.app` if both have the normal release
+identity. Otherwise a newer build can receive notification clicks meant for the
+running installed app, restore duplicate windows, and fail to find its agent.
+Debug, isolated test identities and absent installations are unaffected.
+Registration failures warn without hiding build failures or
+discarding successful builds. Explicitly launching a build can register it again;
+quit other release copies first, or use Debug for side-by-side development.
+
+### Build validation
+
+Run the separate [build validator](../../test/gustty/test-app-build.py) after a
+build when checking changes or preparing a release:
+
+```sh
+python3 test/gustty/test-app-build.py            # Debug
+python3 test/gustty/test-app-build.py --release  # ReleaseLocal
+```
+
+This requires Python 3 and the app and logs from `macos/gustty/build.sh` for the
+selected configuration. It does not rebuild, install or open windows. It checks
+the signature, bundle name/identity/icon, executable process name, resource
+lookup, disabled updates, About commit and build number. It inspects every
+compiled asset catalog in the app and nested plugins for inherited Ghostty
+artwork. Release validation also
+checks the optimized core and absence of coverage sections. The commit check
+uses the revision/status recorded at build time without requiring Git, so later
+checkout changes or removal of `.git` do not invalidate an existing build.
+Results are saved alongside the build logs;
+any failure returns a nonzero exit code.
+
+The validator also compares every bundled license resource with the reviewed
+source copy. [Notices and release sources](RELEASING.md) explains how to update
+that inventory and prepare matching source archives for binary distribution.
+These are separate release checks; normal builds and installs do not need
+Python for them.
+
+Gustty selects its bundled resources before initializing the core, replacing an
+inherited `GHOSTTY_RESOURCES_DIR` so a launch from another Ghostty/Gustty uses
+this build's shell resources. [test-app-resources.py](../../test/gustty/test-app-resources.py)
+checks the executable's process name and unset, foreign and missing resource
+paths without opening windows. This also covers the optimized core's
+environment-first lookup.
+
+## Configuration boundary
+
+[GusttyConfigLoader](../Sources/Features/Gustty/GusttyConfigLoader.swift)
+orders inherited Ghostty configuration before the optional Gustty override.
+[GusttyConfig](../Sources/Features/Gustty/GusttyConfig.swift) handles app-owned
+keys around the upstream parser, preserving include paths, diagnostics and
+configuration cloning. Public precedence/reset behavior is documented once in
+[Configuration](../../README.md#configuration).
+
+`GHOSTTY_CONFIG_PATH` is an explicit isolated launch configuration: it bypasses
+both personal layers. Use it for fixtures rather than changing personal files.
+Library CLI actions such as `+show-config` retain upstream loading and do not
+show the Gustty overlay or app-specific keys.
+
+`GusttyKeybindings` compiles app-action triggers with the public libghostty
+configuration API, mapping each private single-entry matcher to `ignore`.
+Native-parsed trigger identities resolve aliases and overrides. Matching queries
+preserve upstream physical-key, produced-text, then unshifted-codepoint priority
+across actions; regression tests cover collisions. The local
+event monitor dispatches matching Gustty actions before terminal input; active
+Ghostty sequences/tables retain control. Immutable compiled snapshots travel
+with configuration clones. Handled key releases are consumed across focus and
+modifier changes. The library's action enum and interfaces stay intact.
+`focus_next_agent` and `focus_previous_agent` use fixed registration order;
+activity and completion acknowledgments never reorder general traversal.
+`focus_next_attention` keeps the configured sidebar order and attention filter.
+The agent store tracks status-group arrivals separately from registration order:
+each new arrival leads its priority section, including Done-to-Idle acknowledgment.
+Same-group reports and repeated visits do not promote rows. This presentation
+history is shared across tabs and pruned when agents are removed; it is not
+serialized in the CLI protocol or restoration state.
+All three stay within the current native window and include collapsed groups.
+They use the normal agent-focus path and share the in-flight guard;
+successful visits acknowledge completions as row clicks do. Menu hints resolve
+each action's own last configured trigger. General traversal has no default
+shortcut.
+See [Gustty keybindings](KEYBINDINGS.md) for supported syntax and scope.
+
+`back_to_terminal` routes only to the focused foreground utility, including its
+toolbar and native field editor. The menu, toolbar button and optional extension
+context callback share the session's token-checked dismissal closure. Stale
+contexts cannot dismiss a replacement session; restoration installs the same
+callback without depending on a CLI waiter. Handled key repeats and releases
+remain consumed after the utility disappears. No default shortcut is assigned.
+
+`GusttyTheme` copies the resolved foreground, background and all 256 palette
+entries through the existing config API. Surface derived configs retain this
+immutable snapshot; the sidebar's status colors use the same palette reader.
+Foreground sessions supply the snapshot before constructing an extension view.
+Surface config changes update the session, context and existing view through
+the optional `themeDidChange(_:in:)` callback, including when unfocused. Equal
+color snapshots are suppressed, and no new per-pane theme settings are added.
+The SDK crosses only Objective-C/AppKit protocols and values, not SwiftUI or
+app-module types. See [extension theme colors](extensions/README.md#theme-colors).
+
+## Agent notifications
+
+[GusttyAgentStore](../Sources/Features/Gustty/GusttyAgentStore.swift) chooses
+one alert channel on entry into an enabled Blocked or Done status. The app-owned
+[notification settings](../Sources/Features/Gustty/GusttyAgentNotificationSettings.swift)
+are applied on startup/global reload through AppDelegate. Needs input defaults
+to persistent; Done defaults to temporary. Native window-group identity, app
+activation and active desktop membership distinguish the current window from
+background targets. Actual terminal focus suppresses both channels. Changing
+windows does not re-route or replay an already reported transition.
+
+In-app events retain their status and original eight-second deadline. Persistent
+policies ignore that deadline; only temporary events schedule expiry. Reload
+filters disabled events without generating new ones, and switching back to
+temporary uses the original deadline. The view displays at most three toasts per
+native window while retaining older persistent events until acknowledged.
+
+[GusttyAgentNotifications](../Sources/Features/Gustty/GusttyAgentNotifications.swift)
+owns native request tokens, coalesces concurrent permission requests and removes
+pending/delivered notifications on focus, resolution, dismissal or exit. It
+rechecks state after authorization and asynchronous delivery; a late callback
+can remove only its own request. AppDelegate routes this category's clicks to
+the existing agent-focus operation. Its foreground delegate returns banner/list
+options for background-window alerts, plus sound only when requested. An in-app
+toast's audio request contains only the selected `UNNotificationSound` and routing
+metadata: no alert text or badge. Its delegate returns only `.sound`, keeping
+the toast as the sole visible notification. Toast dismissal/expiry cancels an
+undelivered cue. Sound permission upgrades serialize after an existing alert-only
+request; further events share the combined authorization task.
+The application wrapper suppresses OSC desktop notifications from live tracked
+terminals, avoiding a second alert path that could bypass off policies. Untracked
+terminals and Ghostty's command-finish notifications keep their existing behavior.
+
+The native client requests alert permission, adding sound permission only for
+events configured to use sound. Native alerts send session title, folder
+basename and “Needs input” or “Done”; it includes no tool/prompt text or full directory.
+Both enabled policies use native system timing; only off suppresses native delivery.
+Sound preferences accept default, tink or off; Needs input defaults to the system
+notification sound and Done to Tink. Tink is requested by its macOS system name;
+no Apple audio file is copied into the build or repository. Muting
+on reload updates pending native content and removes pending sound-only requests;
+enabling sound never adds audio to earlier events. Both routes use the system
+notification service, so notification/sound permissions and native sound controls
+apply without bundling an audio file or playing a separate AppKit beep.
+Isolated control/restoration app identities use a recording client instead of
+the system center, with an optional private `GUSTTY_TEST_NOTIFICATION_LOG` for
+desktop assertions. Ordinary installed builds always use the system client.
+
+## Local control
+
+The `+gustty` entry point runs before GUI/libghostty initialization.
+[GusttyCLI](../Sources/Features/Gustty/GusttyCLI.swift) parses CLI arguments;
+[GusttyControlValidation](../Sources/Features/Gustty/GusttyControlValidation.swift)
+validates wire requests into typed commands, and
+[GusttyControlRouter](../Sources/Features/Gustty/GusttyControlRouter.swift)
+dispatches them to application stores and native handlers.
+
+The socket exchanges one newline-terminated JSON request/response per connection,
+with bounded messages, I/O timeouts and at most eight active clients. Both peers
+check UID. A held lock prevents replacing a live endpoint; stale sockets are
+removed only after taking the lock. Socket I/O uses background queues and app
+state stays on the main actor. User-facing endpoints and errors are in the
+[CLI reference](CLI.md#endpoint-and-errors).
+
+`panes.split-terminal-no-focus`, `tabs.create-no-focus` and
+`windows.create-no-focus` are distinct wire
+commands, so an older app rejects them instead of ignoring a new optional field
+and taking focus. Use typed
+operations for UI actions as well as CLI dispatch; keep optional wire fields at
+the validation boundary.
+
+Foreground `utility` commands leave the original terminal surface and PTY in
+place. [GusttyForegroundUtilityStore](../Sources/Features/Gustty/GusttyForegroundUtilityStore.swift)
+watches the waiting CLI process and owns a token-scoped native utility session.
+A native hosting view inside that surface fills its scrollback viewport and
+follows the existing surface through native tab/pane transfers. The pane registry
+reports the visible utility under the same UUID while the terminal registry
+retains the underlying shell. Explicit terminal focus dismisses a clean utility
+and rejects one reporting unsaved changes;
+pane focus visits its native content. Opt-in native extensions save a bounded
+per-view JSON snapshot plus installed name/identifier in the existing surface
+archive. The optional V3 methods and state-changed callback are documented in
+[the extension contract](extensions/README.md#optional-window-restoration).
+Extensions without restoration callbacks and built-in utilities do not save foreground UI state.
+
+After the restored controller loads its window, each surface consumes its saved
+extension record once. Loading rechecks installation approval and expected bundle
+identity before executing code; unavailable or invalid records leave the shell.
+Restored sessions receive a new token and no process monitor, since their original
+CLI waiters have exited. State changes, presentation and dismissal invalidate the
+terminal's native restorable state. Shared durable data remains extension-owned.
+
+SDK version 3 rejects incompatible manifests before code loading and uses
+`handleCommand(_:in:)` to pass the exact pane view. Optional
+`hasUnsavedChanges(in:)` participates in native close and quit confirmation as
+well as Back to Terminal. Cancellation preserves the session; accepted dismissal
+and forced terminal/client exit deliver `viewWillClose(_:)` once. Quit delivers
+cleanup without removing views or invalidating their final restoration snapshots.
+Moving a terminal does not end its extension session. See
+[unsaved changes and cleanup](extensions/README.md#unsaved-changes-and-cleanup).
+
+Each V3 context also captures the terminal UUID and initial working directory
+before view creation, including restoration. The directory comes from that
+surface's last report or explicit launch configuration; an empty report remains
+unknown. Restored surfaces retain their saved launch directory across further
+archives even when the new shell has not reported a directory. Focus, transfers
+and later shell directory changes do not mutate an existing extension context.
+See [terminal context](extensions/README.md#terminal-context).
+
+`utility inspect NAME` revalidates installation approval without loading code.
+The explicit `--load` variant obtains the runtime action catalog without creating
+a view. Loader metadata is captured when code becomes resident, independently
+of the current disk bundle and its cached Foundation `Bundle` object. Comparing
+fingerprints diagnoses pending updates even when version labels are unchanged;
+inspection never swaps resident code. Failed handshakes retain their diagnostic
+and are not retried in the same process. The catalog includes keybinding action
+selectors and belongs to the loaded version. This adds no SDK requirements.
+
+The foreground client sends short `utility.open-*`/`utility.status` requests,
+polling at 200 ms while active. It never holds one of the socket server's eight
+client slots for the utility's lifetime. A unique token protects a newer run
+from stale status/exit callbacks; command exit and terminal removal release the
+native UI. All of this stays in the macOS application, using the existing
+libghostty surface unchanged.
+
+Background tabs use the native insertion path without selecting the new window,
+calling `showWindow`, deminimizing the parent or scheduling app activation. The
+shared focus capture can repair input reattachment after a tab-bar layout change;
+newer user selections supersede it, and it never activates a window. Undo/Redo
+retains the creation command's focus policy. Unsupported native tab targets fail
+without falling back to a new window or opening an alert.
+
+Background windows share the normal configured/saved geometry setup, then use
+`orderBack` with tabbing and fullscreen temporarily disallowed on that window.
+AppKit can otherwise promote it to fullscreen during ordering, even without
+making it key. The original per-window behaviors are restored before returning.
+They skip fullscreen inheritance,
+configured fullscreen and the deferred activating presentation. This keeps window
+creation separate from native tab creation and avoids switching desktops. Normal
+presentation and Undo/Redo keep their existing behavior; Redo retains the
+background creation policy when requested.
+Native fullscreen layering can still display the new non-key window over the
+fullscreen content; improving that visual ordering is a separate follow-up.
+
+## Provider launchers and hooks
+
+[GusttyProviderCLI](../Sources/Features/Gustty/GusttyProviderCLI.swift) shares
+executable lookup, bounded version probing, shell quoting, PID/TTY-preserving
+`exec`, failed-exec cleanup, bounded hook input and advisory socket reporting.
+Codex and Claude keep their own argument policies, hook schemas and reducers.
+Codex uses `--no-daemon` so the app can monitor the foreground provider PID.
+
+Codex launch and health checks share `GusttyCodexCLI.versionString`. It accepts
+only a complete native `codex-cli X.Y.Z` response with whitespace tolerance,
+normalizes the three numeric components, and retains only that canonical text.
+Custom banners, extra lines, decorated versions and version suffixes are not
+interpreted. The minimum stays 0.167.1; a custom build still needs the upstream
+hook/launch interfaces.
+
+`gustty-codex-version-check` and `gustty-claude-version-check` default to true.
+Launchers query the running app's `integrations.snapshot` for these settings
+before probing, so Reload Configuration applies to existing shells and future
+restores. Older, unavailable or malformed responses keep checks enabled. Setting
+false skips that provider's version subprocess; health reports compatibility as
+assumed rather than verified. Provider argument restrictions and permissions
+still apply.
+
+No app-server or diagnostic command is started to infer compatibility. The
+[app-server initialization response](https://learn.chatgpt.com/docs/app-server#initialization)
+provides a user-agent string rather than a dedicated version field. An isolated
+Codex 0.171.0 probe of `codex app-server daemon version` returned no JSON when
+its daemon socket was absent, so it cannot replace the pre-launch probe for
+daemon-free sessions. Package metadata depends on installation layout, while
+`doctor --json` runs broader diagnostics. Custom builds can use the explicit
+override instead of relying on these alternatives or vendor-label heuristics.
+
+The app's zsh/bash/fish resources wrap ordinary `codex` and `claude` commands
+only in Gustty terminals, preserving existing user functions and completions.
+Internal `agents auto-codex` / `agents auto-claude` entry points require a
+foreground TTY and an eligible interactive invocation. They pass administrative,
+noninteractive, nested and unknown-option invocations through without a version
+probe or registration. Claude also passes explicit `--settings` through.
+Independent `GUSTTY_DISABLE_CODEX_INTEGRATION` and
+`GUSTTY_DISABLE_CLAUDE_INTEGRATION` opt-outs disable automatic tracking.
+Tracking failure starts the original CLI normally; failed exec unregisters the
+attempt before fallback. Explicit launchers continue to report errors directly.
+
+Each terminal receives `GUSTTY_TERMINAL_ID`, `GUSTTY_SOCKET` and `GUSTTY_CLI`.
+Launchers register without selecting a pane; process exit removes the row even
+without a SessionEnd hook. Internal `agents codex-hook` / `agents claude-hook`
+entry points decode only allowlisted lifecycle metadata before crossing the
+socket. They do not retain prompts, tool arguments/results or assistant text.
+Socket reporting waits at most half a second; every advisory hook returns empty
+JSON without approving, denying, answering or continuing provider work.
+
+### On-demand integration health
+
+`GusttyIntegrationHealth` builds the shared CLI/UI report. The UI performs
+version subprocesses off the main actor. Only `--version` is invoked, with
+closed stdin, a five-second timeout and a minimal PATH/HOME/update-disabled
+environment. Only recognized bounded version strings are retained; unexpected
+provider output is discarded. Diagnostics never test hooks by sending a model
+prompt or installing global configuration.
+Relative PATH entries require a known terminal cwd and never resolve against
+the host application's cwd.
+
+App-owned `src/shell-integration/gustty/integration.*` helpers observe wrapper
+presence, exported provider opt-outs and PATH at shell prompts. They retain
+their own wrapper definitions only in shell memory for comparison; definitions,
+aliases, prompts and credentials are never sent to the app. The private
+`integrations.report-shell` request has a 100 ms timeout, deduplicates unchanged
+context and retries at most three times per context. Nested agent shells skip
+publication. Reports retain only the allowlisted typed context in memory,
+scoped to a live terminal and discarded when that terminal closes.
+Cleanup is deferred across a registry update, matching agent tracking, so a
+temporary native pane detach/reattach retains the observation.
+
+If the first publication cannot connect or the terminal is not registered yet,
+the CLI starts one short-lived child with only that allowlisted context. It
+retries at most six times with 100 ms socket deadlines and backoff, then exits;
+the foreground shell retains its 100 ms request budget. This lets an idle first
+prompt recover without waiting for another command. Compatibility/configuration
+errors are not retried, and agent subprocesses cannot publish shell context.
+
+The agent store records event name and local receipt time only after a provider
+event passes its existing reducer. Rejected events and restored status cannot
+confirm hook delivery. `integrations.snapshot` and the health sheet query those
+observations without acknowledging attention, moving focus or changing layout.
+No health data is added to restoration archives. Existing resource installation
+copies the new helpers; libghostty and shared Zig build code are unchanged.
+
+### Codex reducer
+
+The adapter maps these [documented Codex hooks](https://learn.chatgpt.com/docs/hooks) to the overview:
+
+| Hook                                                                             | Status                                          |
+| -------------------------------------------------------------------------------- | ----------------------------------------------- |
+| UserPromptSubmit                                                                 | Working; clears pending input/approval waits    |
+| PreModelRequest                                                                  | Working unless an input question is pending     |
+| PermissionRequest, PreToolUse for request_user_input or request_user_input_async | Blocked / Needs input                           |
+| PostToolUse for a synchronous question                                           | Working once other pending waits clear          |
+| Stop                                                                             | Done unless an async question still needs input |
+| Interrupt, failed/cancelled model request                                        | Unknown with an explanation                     |
+| SessionEnd                                                                       | Unknown / Session ended until process exit      |
+
+An async question returns an acknowledgment immediately, so its PostToolUse does not clear Blocked. Background tools, model requests, and Stop also preserve that pending-input status. The next UserPromptSubmit clears it: a reply or a superseding instruction resumes Working, including within the same turn. This is an aggregate attention state; multiple async questions are not individually tracked, and the adapter does not parse or retain question/answer text.
+
+An approval remains Blocked until the next model request, since Codex's approval hook has no tool-call ID to match against parallel completions. Reports carry session/turn identity and an emission time: delayed, unrelated, duplicate, or unsupported events cannot overwrite a newer status. Nested sessions and subagent events are excluded. The integration tracks the main conversation, not a hierarchy of background agents. Startup trust/login dialogs and provider flows without hooks remain Unknown.
+
+Working/Blocked expires after five minutes without a supported event, checked
+by the store every five seconds. The reducer's identity/time checks and the
+source tests are the reference for event ordering.
+
+### Claude reducer
+
+The adapter maps these [documented hooks](https://code.claude.com/docs/en/hooks):
+
+| Event                                                        | Reported state                                                         |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| `SessionStart`                                               | Bind identity; Ready until a prompt is reported.                       |
+| `UserPromptSubmit`                                           | Working for the new `prompt_id`.                                       |
+| `PreToolUse` for `AskUserQuestion` or `ExitPlanMode`         | Needs input until that call resolves.                                  |
+| `PermissionRequest`, `Notification` with `permission_prompt` | Needs input.                                                           |
+| `PostToolUse`, `PostToolUseFailure`                          | Resolve a matching question; interrupted failures report Unknown.      |
+| `PostToolBatch`                                              | Working after all tools and permission decisions in the batch resolve. |
+| `Stop`                                                       | Done if no input remains pending.                                      |
+| `StopFailure`, `SessionEnd`                                  | Unknown; actual process exit removes the row.                          |
+
+Permission reports may lack a tool-call ID, so an individual parallel tool result never clears a permission wait. The batch boundary does. Subagent events, unrelated sessions, previous prompt IDs, duplicate prompts, and stale reports cannot overwrite the main run. `/clear` can bind its new session in the same process. A fresh tool start after Stop can indicate another Stop hook continued the prompt and returns the row to Working.
+
+Only allowlisted lifecycle metadata crosses the socket. Hooks return empty JSON and never approve, deny, answer, or continue a request. Missing prompt identity leaves the report unconfirmed. Working/Blocked expires to Unknown after five minutes without a supported report. Interruptions without a hook cannot be detected immediately. Startup/login/trust dialogs, MCP elicitation dialogs, brief-mode questions, background agents, and remote sessions are outside the initial scope.
+
+## Agent resumption
+
+[GusttyAgentResume](../Sources/Features/Gustty/GusttyAgentResume.swift) stores a
+provider-owned conversation reference, not a prompt. The archive contains the
+provider, session UUID (or app-owned unused-launch UUID), cwd, supported launch
+options, last known activity and optional `CODEX_HOME` / `CLAUDE_CONFIG_DIR`.
+Transcripts, credentials and the whole environment are not archived.
+
+An unused interactive Codex launch can be saved before its first hook if it has
+no prompt, history selector or worktree action. A startup report alone retains
+that behavior; accepted user activity switches to exact-session resumption.
+For untouched resume/picker selections,
+[GusttyCodexSessionMetadata](../Sources/Features/Gustty/GusttyCodexSessionMetadata.swift)
+identifies the tracked process's open writable rollout within that launch's
+Codex home. It checks file metadata, without reading transcripts or choosing the
+newest file. Ambiguous/unavailable metadata waits for an accepted hook. Later
+hooks and session-end reports remain authoritative.
+
+The restored summary survives startup and repeated saves of the same session.
+New activity replaces it; turn IDs and pending questions/approvals are never
+restored. Report expiry does not erase the saved activity. Old archives without
+status metadata still decode, and a different conversation clears the old
+summary. Initial restored states create neither attention toasts nor unseen
+completion badges. Their user-facing labels are in [Restoration](../../README.md#restoration).
+
+A one-shot startup request is consumed by the integrated zsh/bash/fish after its
+startup files. Claims prevent two panes reopening the same conversation. A failed
+startup reference may remain saved until another tracked agent replaces it;
+a provider that starts and exits clears its reference.
+
+Capture retains supported scalar launch options and normalizes relative paths.
+Prompts, picker/continue/fork actions and worktree creation are not replayed;
+hooks report the actual worktree directory. Unknown options disable resumption
+with a message instead of silently changing launch intent. The allowlist in
+`GusttyAgentResume.Context.capture` is authoritative, including supported Codex
+`-c` keys; arbitrary config and bypass flags are excluded.
+
+[GusttyLegacyRestoration](../Sources/Features/Gustty/GusttyLegacyRestoration.swift)
+reads older spaces archives as visible native windows. Migration preserves
+terminal layouts/directories and resumable references, obeys `window-save-state`,
+and avoids decoding a hidden terminal again when AppKit already restored it.
+New archives omit spaces metadata. Tabs that hosted utilities remain session-only.
+
+## Tests and evidence
+
+Use the [test guide](../../test/gustty/README.md) for runnable checks, fixture
+isolation, source snapshots and manual provider validation. Detailed regression
+assertions live beside the Swift tests and provider fixtures. Keep local run
+results and iteration notes out of these guides.

@@ -86,6 +86,36 @@ if [[ "$GHOSTTY_SHELL_FEATURES" == *"path"* && -n "$GHOSTTY_BIN_DIR" ]]; then
   fi
 fi
 
+# Gustty's per-terminal environment opts into automatic agent tracking.
+# Keep existing user functions; this function is not exported to scripts.
+if [[ -n "$GUSTTY_TERMINAL_ID" && -x "$GUSTTY_CLI" && "$GUSTTY_DISABLE_CODEX_INTEGRATION" != 1 ]] &&
+   ! builtin declare -F codex >/dev/null; then
+  function codex {
+    if [[ -x "$GUSTTY_CLI" ]]; then
+      "$GUSTTY_CLI" +gustty agents auto-codex -- "$@"
+    else
+      builtin command codex "$@"
+    fi
+  }
+  __gustty_codex_wrapper="$(builtin declare -f codex)"
+fi
+
+if [[ -n "$GUSTTY_TERMINAL_ID" && -x "$GUSTTY_CLI" && "$GUSTTY_DISABLE_CLAUDE_INTEGRATION" != 1 ]] &&
+   ! builtin declare -F claude >/dev/null; then
+  function claude {
+    if [[ -x "$GUSTTY_CLI" ]]; then
+      "$GUSTTY_CLI" +gustty agents auto-claude -- "$@"
+    else
+      builtin command claude "$@"
+    fi
+  }
+  __gustty_claude_wrapper="$(builtin declare -f claude)"
+fi
+
+if [[ -n "$GUSTTY_TERMINAL_ID" && -x "$GUSTTY_CLI" && -r "$GHOSTTY_RESOURCES_DIR/shell-integration/gustty/integration.bash" ]]; then
+  builtin source "$GHOSTTY_RESOURCES_DIR/shell-integration/gustty/integration.bash"
+fi
+
 # Sudo
 if [[ "$GHOSTTY_SHELL_FEATURES" == *"sudo"* && -n "$TERMINFO" ]]; then
   # Wrap `sudo` command to ensure Ghostty terminfo is preserved.
@@ -124,7 +154,9 @@ if [[ "$GHOSTTY_SHELL_FEATURES" == *ssh-* ]]; then
     flags=()
     [[ "$GHOSTTY_SHELL_FEATURES" != *ssh-env* ]] && flags+=(--forward-env=false)
     [[ "$GHOSTTY_SHELL_FEATURES" != *ssh-terminfo* ]] && flags+=(--terminfo=false)
-    "$GHOSTTY_BIN_DIR/ghostty" +ssh "${flags[@]}" -- "$@"
+    builtin local executable="$GHOSTTY_BIN_DIR/ghostty"
+    [[ -x "$GHOSTTY_BIN_DIR/gustty" ]] && executable="$GHOSTTY_BIN_DIR/gustty"
+    "$executable" +ssh "${flags[@]}" -- "$@"
   }
 fi
 
@@ -135,6 +167,15 @@ _ghostty_last_reported_cwd=""
 
 function __ghostty_precmd() {
   local ret="${1:-$?}"
+  if builtin declare -F __gustty_report_integrations >/dev/null; then __gustty_report_integrations; fi
+  # Consume the app's one-shot request before launching any provider children.
+  if [[ -n "$GUSTTY_TERMINAL_ID" ]]; then
+    local gustty_resume_token="${GUSTTY_RESUME_TOKEN:-}"
+    unset GUSTTY_RESUME_TOKEN
+    if [[ -n "$gustty_resume_token" && -x "$GUSTTY_CLI" ]]; then
+      "$GUSTTY_CLI" +gustty agents restore "$gustty_resume_token" || true
+    fi
+  fi
   if test "$_ghostty_executing" != "0"; then
     _GHOSTTY_SAVE_PS1="$PS1"
     _GHOSTTY_SAVE_PS2="$PS2"
