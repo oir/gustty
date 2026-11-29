@@ -340,6 +340,12 @@ archives even when the new shell has not reported a directory. Focus, transfers
 and later shell directory changes do not mutate an existing extension context.
 See [terminal context](extensions/README.md#terminal-context).
 
+Extension installation writes the new approval record in private staging and
+sets its permissions to `0600` before replacing the live bundle. Publishing that
+record with an atomic rename is the final fallible step. If publication fails,
+the installer restores the previous bundle while its approval remains unchanged.
+Removing the old backup after a successful install is best-effort cleanup.
+
 `utility inspect NAME` revalidates installation approval without loading code.
 The explicit `--load` variant obtains the runtime action catalog without creating
 a view. Loader metadata is captured when code becomes resident, independently

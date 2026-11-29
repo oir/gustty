@@ -105,7 +105,7 @@ struct GusttyExtensionInstallation: Sendable {
     }
 
     /// Caller must obtain UI approval for this Prepared value first.
-    func install(_ prepared: Prepared) throws {
+    func install(_ prepared: Prepared, manager: FileManager = .default) throws {
         try checkDirectory(root)
         try checkDirectory(bundles)
         guard prepared.staging.deletingLastPathComponent().path == root.path,
@@ -121,15 +121,21 @@ struct GusttyExtensionInstallation: Sendable {
         }
         let destination = bundles.appendingPathComponent(metadata.name + ".gustty", isDirectory: true)
         let previous = prepared.staging.appendingPathComponent("previous.gustty", isDirectory: true)
-        let manager = FileManager.default
+        // Finish writing and securing the new receipt before changing the live
+        // installation. No fallible work may follow publication of this file.
+        let stagedReceipts = prepared.staging.appendingPathComponent("ExtensionApprovals.json")
+        receipts[metadata.name] = .init(identifier: metadata.identifier, fingerprint: metadata.fingerprint)
+        try JSONEncoder().encode(receipts).write(to: stagedReceipts, options: .withoutOverwriting)
+        try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: stagedReceipts.path)
         let exists = (try? manager.attributesOfItem(atPath: destination.path)) != nil
         if exists { try manager.moveItem(at: destination, to: previous) }
         do {
             try manager.moveItem(at: prepared.bundle, to: destination)
-            receipts[metadata.name] = .init(identifier: metadata.identifier, fingerprint: metadata.fingerprint)
-            let data = try JSONEncoder().encode(receipts)
-            try data.write(to: receiptsURL, options: .atomic)
-            try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: receiptsURL.path)
+            // Both paths live under root, so rename atomically publishes the
+            // prepared file with its final permissions, replacing any old receipt.
+            guard rename(stagedReceipts.path, receiptsURL.path) == 0 else {
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno), userInfo: [NSFilePathErrorKey: receiptsURL.path])
+            }
             try? manager.removeItem(at: previous)
         } catch {
             try? manager.removeItem(at: destination)

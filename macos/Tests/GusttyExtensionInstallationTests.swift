@@ -101,6 +101,59 @@ struct GusttyExtensionInstallationTests {
         try fixture.store.install(second)
         #expect(try fixture.store.approvedBundle(named: "session-tasks").1.fingerprint == second.metadata.fingerprint)
         #expect(first.metadata.fingerprint != second.metadata.fingerprint)
+        let attributes = try FileManager.default.attributesOfItem(atPath: fixture.store.root.appendingPathComponent("ExtensionApprovals.json").path)
+        #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600)
+    }
+
+    @Test func receiptPermissionFailureLeavesTheApprovedInstallationUntouched() throws {
+        let fixture = try Fixture()
+        let first = try fixture.store.prepare(fixture.source)
+        defer { first.discard() }
+        try fixture.store.install(first)
+        let receipts = fixture.store.root.appendingPathComponent("ExtensionApprovals.json")
+        let originalReceipts = try Data(contentsOf: receipts)
+        try Data("updated resource".utf8).write(to: fixture.source.appendingPathComponent("Contents/Resources/value"))
+        let update = try fixture.store.prepare(fixture.source)
+        defer { update.discard() }
+        let manager = FailingPermissionsFileManager()
+        #expect(throws: (any Error).self) { try fixture.store.install(update, manager: manager) }
+        #expect(manager.failedPath == update.staging.appendingPathComponent("ExtensionApprovals.json").path)
+        #expect(try Data(contentsOf: receipts) == originalReceipts)
+        #expect(try fixture.store.approvedBundle(named: "session-tasks").1.fingerprint == first.metadata.fingerprint)
+        #expect(FileManager.default.fileExists(atPath: update.bundle.path))
+        #expect(!FileManager.default.fileExists(atPath: update.staging.appendingPathComponent("previous.gustty").path))
+    }
+
+    @Test(arguments: [false, true])
+    func failedReceiptPublicationRollsBackTheBundleAndKeepsPreviousApproval(replacing: Bool) throws {
+        let fixture = try Fixture()
+        let receipts = fixture.store.root.appendingPathComponent("ExtensionApprovals.json")
+        var originalFingerprint: String?
+        if replacing {
+            let first = try fixture.store.prepare(fixture.source)
+            defer { first.discard() }
+            try fixture.store.install(first)
+            originalFingerprint = first.metadata.fingerprint
+        }
+        let originalReceipts = try replacing ? Data(contentsOf: receipts) : nil
+        try Data("updated resource".utf8).write(to: fixture.source.appendingPathComponent("Contents/Resources/value"))
+        let update = try fixture.store.prepare(fixture.source)
+        defer { update.discard() }
+        // Staging and Extensions remain writable, so the bundle swap succeeds.
+        // Only publishing the final approval in root is denied by the filesystem.
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: fixture.store.root.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: fixture.store.root.path) }
+        #expect(throws: (any Error).self) { try fixture.store.install(update) }
+        #expect(!FileManager.default.fileExists(atPath: update.bundle.path), "Exercise failure after moving the new bundle")
+        if replacing {
+            #expect(try Data(contentsOf: receipts) == originalReceipts)
+            #expect(try fixture.store.approvedBundle(named: "session-tasks").1.fingerprint == originalFingerprint)
+        } else {
+            #expect(!FileManager.default.fileExists(atPath: receipts.path))
+            #expect(!FileManager.default.fileExists(atPath: fixture.store.bundles.appendingPathComponent("session-tasks.gustty").path))
+            #expect(try fixture.store.installedNames().isEmpty)
+        }
+        #expect(!FileManager.default.fileExists(atPath: update.staging.appendingPathComponent("previous.gustty").path))
     }
 
     @Test func changedStagingCannotBeApprovedAndLeavesPreviousInstallationUsable() throws {
@@ -167,6 +220,14 @@ struct GusttyExtensionInstallationTests {
         try fixture.store.install(prepared)
         try Data("broken".utf8).write(to: fixture.store.root.appendingPathComponent("ExtensionApprovals.json"))
         #expect(throws: (any Error).self) { try fixture.store.approvedBundle(named: "session-tasks") }
+    }
+
+    private final class FailingPermissionsFileManager: FileManager, @unchecked Sendable {
+        var failedPath: String?
+        override func setAttributes(_ attributes: [FileAttributeKey: Any], ofItemAtPath path: String) throws {
+            failedPath = path
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(EPERM))
+        }
     }
 
     private final class Fixture {
