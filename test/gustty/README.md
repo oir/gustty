@@ -23,7 +23,7 @@ from their own path, so absolute invocations work from another directory.
 | Validate a local app build and its recorded metadata                  | `python3 test/gustty/test-app-build.py [--release]`                                                     |
 | Check reviewed licenses and source-packaging safeguards              | `python3 macos/gustty/licenses.py` and `python3 test/gustty/test-licenses.py`                           |
 | Archive/checkout build metadata, using substitute compilers           | `python3 test/gustty/test-source-build.py`                                                             |
-| Installer rollback and discovery, using disposable app bundles       | `python3 test/gustty/test-install.py`                                                                  |
+| Atomic installation, interruption and discovery, using disposable app bundles | `python3 test/gustty/test-install.py`                                                          |
 | Runner/evidence regressions without Xcode                             | `python3 test/gustty/test-evidence.py`                                                                   |
 | Cancellation/timeout regressions without Xcode or desktop access      | `python3 test/gustty/test-ui-runner.py`                                                                  |
 | Standalone provider launcher/hook subprocess checks                   | `python3 test/gustty/test-provider-cli.py --binary macos/build/Debug/Gustty.app/Contents/MacOS/gustty` |

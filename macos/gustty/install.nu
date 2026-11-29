@@ -21,18 +21,21 @@ def check-stopped [] {
     }
 }
 
-def move-bundle [source: path, destination: path] {
-    # Move to this exact path. A shell `mv` can instead nest the bundle inside
-    # an existing destination directory if another copy appears during install.
+def publish-bundle [source: path, destination: path, replacing: bool] {
+    # Both paths are on the same volume. Swap an upgrade atomically so killing
+    # the installer cannot leave the installed path missing. Fresh installs
+    # use an exclusive rename so a newly occupied destination is not replaced.
     checked /usr/bin/osascript -l JavaScript -e '
-        ObjC.import("Foundation");
+        ObjC.bindFunction("renamex_np", ["int", ["char *", "char *", "unsigned int"]]);
+        ObjC.bindFunction("__error", ["int *", []]);
+        ObjC.bindFunction("strerror", ["char *", ["int"]]);
         function run(paths) {
-            const error = Ref();
-            if (!$.NSFileManager.defaultManager.moveItemAtPathToPathError(paths[0], paths[1], error)) {
-                throw Error(ObjC.unwrap(error[0].localizedDescription));
+            const flags = paths[2] === "true" ? 2 : 4; // RENAME_SWAP / RENAME_EXCL
+            if ($.renamex_np(paths[0], paths[1], flags) !== 0) {
+                throw Error("Atomic installation failed: " + $.strerror($.__error()[0]));
             }
         }
-    ' "--" $source $destination | ignore
+    ' "--" $source $destination ($replacing | into string) | ignore
 }
 
 export def install-app [source: path, destination: path] {
@@ -45,26 +48,20 @@ export def install-app [source: path, destination: path] {
     mkdir ($destination | path dirname)
     let staging = (mktemp --directory --tmpdir-path ($destination | path dirname) ".gustty-install-XXXXXX")
     let staged = ($staging | path join Gustty.app)
-    let previous = ($staging | path join Previous.app)
     let failure = try {
         # Copy afresh so resources removed by newer builds do not linger.
         checked /usr/bin/ditto $source $staged | ignore
         checked /usr/bin/codesign --verify --deep --strict $staged | ignore
         check-stopped
-        if ($destination | path exists --no-symlink) { move-bundle $destination $previous }
-        try {
-            move-bundle $staged $destination
-        } catch {|err|
-            if ($previous | path exists) { move-bundle $previous $destination }
-            error make {msg: $err.msg}
-        }
+        let replacing = ($destination | path exists --no-symlink)
+        if $replacing { check-bundle $destination }
+        publish-bundle $staged $destination $replacing
         null
     } catch {|err| $err.msg }
-    if $failure != null and ($previous | path exists) {
-        # Retain the old bundle if rollback itself failed.
-        print -e $"Previous installation retained at: ($previous)"
-    } else {
-        rm --recursive --force $staging
+    # After a successful swap the staging directory contains the old bundle.
+    # A cleanup error must not report the completed installation as a failure.
+    try { rm --recursive --force $staging } catch {|err|
+        print -e $"Could not remove installation staging directory ($staging): ($err.msg)"
     }
     if $failure != null { error make {msg: $failure} }
 }

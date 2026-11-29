@@ -122,7 +122,14 @@ does not use that enclosing repository's revision.
 The optional `--fetch-with-curl` fallback requires `python3`.
 `--release --install` uses the [Nushell installer](install.nu), which checks the
 bundle identity and signature before replacing an installed copy. It stages a
-fresh copy and restores the previous installation if replacement fails;
+fresh copy on the destination volume and atomically swaps it with the installed
+app. An interrupted upgrade leaves either the complete old app or the complete
+new app at the installed path. Fresh installs use an exclusive rename, so a
+destination that appears during installation is not overwritten. Filesystems
+that cannot perform these operations fail without falling back to a two-step
+replacement. A killed installer may leave a hidden `.gustty-install-*` staging
+directory beside the app; remove it after confirming the installed app is usable.
+Normal completion removes staging, including the old bundle after an upgrade;
 registration cleanup also runs in Nushell. Neither operation requires Python.
 
 Xcode registers macOS build products with Launch Services. After a successful

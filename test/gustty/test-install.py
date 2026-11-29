@@ -6,8 +6,10 @@ import os
 from pathlib import Path
 import plistlib
 import shutil
+import signal
 import subprocess
 import tempfile
+import time
 import unittest
 
 
@@ -71,18 +73,24 @@ case "$4" in
         exit 0
         ;;
 esac
-case "$GUSTTY_INSTALL_TEST_CASE:$6" in
-    replacement_fail:*/Gustty.app|rollback_fail:*/Gustty.app|rollback_fail:*/Previous.app)
-        case "$6" in
-            */.gustty-install-*) printf 'simulated move failure\\n' >&2; exit 9 ;;
+case "$4" in
+    *renamex_np*)
+        case "$GUSTTY_INSTALL_TEST_CASE" in
+            replacement_fail) printf 'simulated swap failure\\n' >&2; exit 9 ;;
+            destination_race) mkdir "$7"; printf 'occupied' > "$7/race-marker" ;;
+            killed_before)
+                touch "$GUSTTY_INSTALL_TEST_ROOT/publish-ready"
+                while :; do sleep 0.05; done
+                ;;
         esac
+        /usr/bin/osascript "$@" || exit "$?"
+        if [ "$GUSTTY_INSTALL_TEST_CASE" = killed_after ]; then
+            touch "$GUSTTY_INSTALL_TEST_ROOT/publish-ready"
+            while :; do sleep 0.05; done
+        fi
+        exit 0
         ;;
 esac
-if [ "$GUSTTY_INSTALL_TEST_CASE" = destination_race ]; then
-    case "$6" in
-        */.gustty-install-*/Gustty.app) mkdir "$7"; printf 'occupied' > "$7/race-marker" ;;
-    esac
-fi
 exec /usr/bin/osascript "$@"
 ''')
         executable(self.tools / "ditto", '''#!/bin/sh
@@ -169,33 +177,50 @@ exit 99
         self.assertIn("codesign", result.stderr)
         self.assert_old_intact()
 
-    def test_replacement_failure_restores_previous_bundle(self):
+    def test_replacement_failure_leaves_previous_bundle_in_place(self):
         self.app(self.source)
         self.app(self.destination, "old")
         result = self.install("replacement_fail")
         self.assertNotEqual(result.returncode, 0)
         self.assert_old_intact()
 
-    def test_failed_rollback_retains_recoverable_previous_bundle(self):
+    def test_killed_installer_keeps_a_complete_app_at_the_installed_path(self):
         self.app(self.source)
         self.app(self.destination, "old")
-        result = self.install("rollback_fail")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Previous installation retained at:", result.stderr)
-        previous = list(self.destination.parent.glob(".gustty-install-*/Previous.app"))
-        self.assertEqual(len(previous), 1)
-        self.assertTrue((previous[0] / "Contents/Resources/old").is_file())
+        for scenario, expected in (("killed_before", "old"), ("killed_after", "new")):
+            with self.subTest(scenario=scenario):
+                ready = self.root / "publish-ready"
+                ready.unlink(missing_ok=True)
+                expression = (f'use {literal(self.helpers / "install.nu")} [install-app]; '
+                              f'install-app {literal(self.source)} {literal(self.destination)}')
+                process = subprocess.Popen([NU, "--no-config-file", "-c", expression], cwd=self.root,
+                                           env=dict(self.environment, GUSTTY_INSTALL_TEST_CASE=scenario),
+                                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+                try:
+                    deadline = time.monotonic() + 15
+                    while not ready.exists() and process.poll() is None and time.monotonic() < deadline:
+                        time.sleep(0.02)
+                    self.assertTrue(ready.exists(), "Installer did not reach the publication boundary")
+                finally:
+                    # Only kill this test's new process group, including its
+                    # paused command wrapper; no installed app is launched.
+                    if process.poll() is None:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    process.communicate(timeout=5)
+                self.assertTrue((self.destination / f"Contents/Resources/{expected}").is_file())
+                subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(self.destination)],
+                               check=True, capture_output=True)
+        # A later install succeeds without needing to recover a missing app.
+        result = self.install()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_new_destination_is_not_overwritten_or_used_as_a_parent(self):
         self.app(self.source)
-        self.app(self.destination, "old")
         result = self.install("destination_race")
         self.assertNotEqual(result.returncode, 0)
         self.assertTrue((self.destination / "race-marker").is_file())
         self.assertFalse((self.destination / "Gustty.app").exists())
-        previous = list(self.destination.parent.glob(".gustty-install-*/Previous.app"))
-        self.assertEqual(len(previous), 1)
-        self.assertTrue((previous[0] / "Contents/Resources/old").is_file())
+        self.assertEqual(list(self.destination.parent.glob(".gustty-install-*")), [])
 
     def test_refuses_to_replace_an_unrelated_app(self):
         self.app(self.source)
