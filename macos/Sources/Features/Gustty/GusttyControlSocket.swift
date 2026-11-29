@@ -18,15 +18,29 @@ enum GusttyControlSocket {
     static var busyResponse: GusttyControlResponse { .failure(busyCode, "Gustty control is busy. Try again shortly") }
 
     static func defaultPath(bundleID: String = Bundle.main.bundleIdentifier ?? "local.gustty.debug") -> String {
-        "\(directory)/\(bundleID).sock"
+        GusttyControlEndpoint.resolve(bundleID: bundleID).path
     }
 
     // Capture the app-only override before main.swift removes it from child
     // inheritance. GUSTTY_SOCKET belongs to CLI callers, not new app instances.
-    static let appPath = appPath(environment: ProcessInfo.processInfo.environment)
+    static let appEndpoint = GusttyControlEndpoint.resolve(environment: ProcessInfo.processInfo.environment)
+    static var appPath: String { appEndpoint.path }
 
     static func appPath(environment: [String: String], bundleID: String = Bundle.main.bundleIdentifier ?? "local.gustty.debug") -> String {
-        environment["GUSTTY_APP_SOCKET"] ?? defaultPath(bundleID: bundleID)
+        GusttyControlEndpoint.resolve(environment: environment, bundleID: bundleID).path
+    }
+
+    static func prepareDirectory(_ path: String) throws {
+        if mkdir(path, 0o700) != 0 && errno != EEXIST { throw SocketError("create control directory") }
+        try checkDirectory(path)
+    }
+
+    static func checkDirectory(_ path: String) throws {
+        var info = stat()
+        guard lstat(path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR,
+              info.st_uid == geteuid(), info.st_mode & 0o077 == 0 else {
+            throw SocketError(message: "Socket directory must be owned by this user with mode 0700: \(path)")
+        }
     }
 
     static func address(_ path: String) throws -> sockaddr_un {
@@ -148,13 +162,7 @@ final class GusttyControlServer: @unchecked Sendable {
     init(path: String, handler: @escaping Handler) throws {
         var address = try GusttyControlSocket.address(path)
         let parent = (path as NSString).deletingLastPathComponent
-        if mkdir(parent, 0o700) != 0 && errno != EEXIST { throw GusttyControlSocket.SocketError("create control directory") }
-        var directoryInfo = stat()
-        guard lstat(parent, &directoryInfo) == 0,
-              directoryInfo.st_mode & S_IFMT == S_IFDIR, directoryInfo.st_uid == geteuid(),
-              directoryInfo.st_mode & 0o077 == 0 else {
-            throw GusttyControlSocket.SocketError(message: "Socket directory must be owned by this user with mode 0700")
-        }
+        try GusttyControlSocket.prepareDirectory(parent)
         // Hold the lock for the listener's entire lifetime. A second app must
         // never unlink a live endpoint; stale sockets can be removed after a crash.
         let lock = open(path + ".lock", O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0o600)

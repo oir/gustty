@@ -6,6 +6,7 @@ import Foundation
 final class GusttyIntegrationStore {
     static let shared = GusttyIntegrationStore(terminals: .shared, agents: .shared)
     var controlAvailable = false
+    var controlDiagnostic: String?
     var versionChecks = GusttyProviderVersionChecks()
     private let terminals: GusttyTerminalRegistry
     private let agents: GusttyAgentStore
@@ -23,6 +24,12 @@ final class GusttyIntegrationStore {
     }
 
     deinit { cleanup?.cancel() }
+
+    func connectionCheck(terminalAvailable: Bool) -> GusttyIntegrationCheck {
+        .init(id: "connection", state: controlAvailable ? .passed : .attention,
+              message: controlAvailable ? "Gustty's local control is available." : "Gustty's local control is unavailable.",
+              guidance: controlDiagnostic ?? (terminalAvailable ? nil : "Open a terminal to check its shell context."))
+    }
 
     private func scheduleCleanup() {
         guard cleanup == nil else { return }

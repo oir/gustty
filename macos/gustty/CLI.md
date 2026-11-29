@@ -371,6 +371,12 @@ terminals uses the new app's bundle identity; it does not try to bind the
 parent app's listener. Give each simultaneous copy of the same bundle identity
 a different explicit listener path.
 
+If the default directory is unavailable or unsafe, the app and CLI use a stable
+socket path inside macOS's private per-user temporary directory. Explicit
+`GUSTTY_APP_SOCKET` paths never fall back. The app exports the chosen path to
+its terminals as usual; **Check Focused Pane Integrations…** shows any fallback
+or listener startup error.
+
 Use a short path in a private directory. The parent must be owned by the current
 user with mode `0700`, the socket uses `0600`, and the endpoint must fit macOS's
 104-byte Unix socket address. Other processes running as the same user can use
@@ -386,6 +392,9 @@ Window/tab creation can succeed even if moving or preserving keyboard focus
 fails. Such a response has `ok: false` and `focus_failed`, but still includes
 the created `tabID` and available window, tab and utility-pane details. Inspect
 those IDs instead of repeating the creation command.
+Busy listeners return `server_busy` before dispatching the command. The CLI
+retries those responses within its original timeout; it does not replay commands
+after a connection failure or a lost response.
 Foreground `utility` commands instead wait for closure and write errors to stderr.
 
 | Exit code | Meaning                      |

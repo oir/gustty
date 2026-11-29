@@ -294,11 +294,21 @@ validates wire requests into typed commands, and
 dispatches them to application stores and native handlers.
 
 The socket exchanges one newline-terminated JSON request/response per connection,
-with bounded messages, I/O timeouts and at most eight active clients. Both peers
-check UID. A held lock prevents replacing a live endpoint; stale sockets are
+with bounded messages, I/O timeouts, eight active handlers and at most 32 client
+readers. Both peers check UID. Excess requests receive `server_busy` before
+dispatch; clients retry that response within their original deadline. Connection
+failures and lost responses are never replayed automatically. A held lock prevents
+replacing a live endpoint; stale sockets are
 removed only after taking the lock. Socket I/O uses background queues and app
 state stays on the main actor. User-facing endpoints and errors are in the
 [CLI reference](CLI.md#endpoint-and-errors).
+
+If the default `/tmp/gustty-<uid>` directory is unavailable or unsafe, endpoint
+selection uses macOS's private per-user temporary directory. A digest of the
+bundle ID keeps the fallback socket name short and stable. Explicit listener
+overrides never fall back. Selection precedes the app's environment snapshot, so
+new shells inherit the selected endpoint. The integration health sheet reports
+the fallback or the startup error if local control is unavailable.
 
 `panes.split-terminal-no-focus`, `tabs.create-no-focus` and
 `windows.create-no-focus` are distinct wire
@@ -365,7 +375,7 @@ selectors and belongs to the loaded version. This adds no SDK requirements.
 The foreground client sends short `utility.open-*`/`utility.status` requests,
 polling at 200 ms while active. A failed status request gets up to three socket
 attempts, with 200 ms between attempts; open requests are never retried.
-It never holds one of the socket server's eight client slots for the utility's
+It never holds one of the socket server's handler slots for the utility's
 lifetime. A unique token protects a newer run from stale status/exit callbacks.
 Terminal removal releases the native UI. All of this stays in the macOS application, using the existing
 libghostty surface unchanged.

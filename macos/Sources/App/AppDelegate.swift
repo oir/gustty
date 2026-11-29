@@ -256,14 +256,19 @@ class AppDelegate: NSObject,
         // builds retain upstream behavior. Explicit paths support isolated tests.
         if ProcessInfo.processInfo.environment["GUSTTY_DISABLE_CONTROL"] != "1" {
             let path = GusttyControlSocket.appPath
+            GusttyIntegrationStore.shared.controlDiagnostic = GusttyControlSocket.appEndpoint.diagnostic
             do {
                 gusttyControlServer = try GusttyControlServer(path: path) { request in
                     await GusttyControlRouter.execute(request)
                 }
                 GusttyIntegrationStore.shared.controlAvailable = true
             } catch {
+                GusttyIntegrationStore.shared.controlDiagnostic = [GusttyControlSocket.appEndpoint.diagnostic, String(describing: error)]
+                    .compactMap { $0 }.joined(separator: "\n")
                 Self.logger.error("Gustty control unavailable: \(String(describing: error), privacy: .public)")
             }
+        } else {
+            GusttyIntegrationStore.shared.controlDiagnostic = "Local control is disabled by GUSTTY_DISABLE_CONTROL=1."
         }
         #endif
         // System settings overrides

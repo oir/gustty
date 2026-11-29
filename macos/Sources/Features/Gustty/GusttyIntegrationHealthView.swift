@@ -134,9 +134,7 @@ struct GusttyIntegrationHealthView: View {
         }
         let store = GusttyIntegrationStore.shared
         let snapshot = store.snapshot(for: selected)
-        let connection = GusttyIntegrationCheck(id: "connection", state: store.controlAvailable ? .passed : .attention,
-            message: store.controlAvailable ? "Gustty's local control is available." : "Gustty's local control is unavailable.",
-            guidance: snapshot.terminalAvailable ? nil : "Open a terminal to check its shell context.")
+        let connection = store.connectionCheck(terminalAvailable: snapshot.terminalAvailable)
         let result = await Task.detached {
             GusttyIntegrationHealth.collect(searchPath: snapshot.shell?.searchPath, context: snapshot.shell,
                                                snapshot: snapshot, connection: connection,
