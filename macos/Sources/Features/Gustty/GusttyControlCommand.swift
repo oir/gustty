@@ -133,7 +133,7 @@ enum GusttyControlCommand {
 
     enum Integration {
         case snapshot(UUID?)
-        case report(UUID, GusttyShellIntegrationContext)
+        case report(UUID, GusttyShellIntegrationContext, observedAt: TimeInterval? = nil)
     }
 
     case terminal(Terminal), window(Window), pane(Pane), close(Close)

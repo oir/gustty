@@ -132,6 +132,32 @@ struct GusttyIntegrationHealthTests {
         #expect(terminal.focusCount == 0 && agents.agents.isEmpty)
     }
 
+    @MainActor @Test func delayedShellRetriesCannotReplaceNewerObservations() throws {
+        let registry = GusttyTerminalRegistry(), terminal = Terminal()
+        registry.register(terminal)
+        var clock: TimeInterval = 200
+        let store = GusttyIntegrationStore(terminals: registry, agents: GusttyAgentStore(terminals: registry), now: { clock })
+        let current = context(path: "/new/path")
+        let first = GusttyControlRequest(command: "integrations.report-shell", terminalID: terminal.id,
+                                        shellContext: current, shellObservedAt: 100)
+        guard case .integration(let parsed) = try GusttyControlCommand.parse(first) else { Issue.record("Wrong command"); return }
+        #expect(store.execute(parsed).ok)
+        clock = 300
+        #expect(store.execute(.report(terminal.id, current, observedAt: 200)).ok)
+        #expect(store.execute(.report(terminal.id, context(path: "/old/path"), observedAt: 150)).ok)
+        #expect(store.snapshot(for: terminal.id).shell == current)
+        #expect(store.snapshot(for: terminal.id).shellUpdatedAt == 200)
+        #expect(store.execute(.report(terminal.id, context(path: "/latest/path"), observedAt: 250)).ok)
+        #expect(store.snapshot(for: terminal.id).shell?.searchPath == "/latest/path")
+        #expect(store.snapshot(for: terminal.id).shellUpdatedAt == 300)
+        for invalid in [-1, Double.infinity, Double.nan] {
+            #expect(throws: (any Error).self) {
+                try GusttyControlCommand.parse(.init(command: "integrations.report-shell", terminalID: terminal.id,
+                                                    shellContext: current, shellObservedAt: invalid))
+            }
+        }
+    }
+
     @MainActor @Test func onlyAcceptedProviderHooksConfirmReportingAndQueriesPreserveAttention() async throws {
         let registry = GusttyTerminalRegistry(), terminal = Terminal()
         registry.register(terminal)

@@ -10,19 +10,21 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 REPO = Path(__file__).resolve().parents[2]
 SHELLS = {
     "zsh": ("zsh", ["-f", "-i", "-c"], "zsh/ghostty-integration", "_ghostty_deferred_init"),
-    "bash": ("bash", ["--noprofile", "--norc", "-i", "-c"], "bash/ghostty.bash", ""),
+    "bash": ("bash", ["--noprofile", "--norc", "-i", "-c"], "bash/ghostty.bash", "__ghostty_precmd"),
     "fish": ("fish", ["--no-config", "-i", "-c"], "fish/vendor_conf.d/ghostty-shell-integration.fish", "emit fish_prompt"),
 }
 SSH_SHELLS = {**SHELLS, "nu": ("nu", ["--no-config-file", "-c"], "nushell/vendor/autoload/ghostty.nu", "")}
 
 
 class AgentShellTests(unittest.TestCase):
-    def run_shell(self, name, *, provider_name="codex", before="", command=None, changes=None, app_binary=None, include_context=False):
+    def run_shell(self, name, *, provider_name="codex", before="", command=None, changes=None, app_binary=None,
+                  include_context=False, expected_reports=None):
         command = command or provider_name + " 'two words' '' '--model=a b'"
         executable, flags, source, setup = SSH_SHELLS[name]
         shell = shutil.which(executable)
@@ -42,10 +44,16 @@ class AgentShellTests(unittest.TestCase):
                     binaries.append((bin_dir / "gustty", "gustty", 31))
             for path, kind, status in binaries:
                 path.write_text(
-                    f"#!{sys.executable}\nimport json, os, sys\n"
+                    f"#!{sys.executable}\nimport json, os, sys, time\n"
                     f"record = {{'kind': {kind!r}, 'arguments': sys.argv[1:]}}\n"
-                    "if sys.argv[1:] == ['+gustty', 'integrations', 'report-shell']:\n"
+                    "if sys.argv[1:4] == ['+gustty', 'integrations', 'report-shell']:\n"
+                    " assert sys.argv[4:] in ([], ['--retry'])\n"
                     " record = {key: os.environ.get(key) for key in ['GUSTTY_INTEGRATION_SHELL', 'GUSTTY_CODEX_WRAPPER', 'GUSTTY_CLAUDE_WRAPPER', 'GUSTTY_DISABLE_CODEX_INTEGRATION', 'GUSTTY_DISABLE_CLAUDE_INTEGRATION', 'PATH']}\n"
+                    " record['retry'] = '--retry' in sys.argv\n"
+                    " if os.environ.get('GUSTTY_SHELL_BLOCK_REPORT') == '1':\n"
+                    "  deadline = time.monotonic() + 2\n"
+                    "  while not os.path.exists(os.environ['GUSTTY_SHELL_REPORT_GATE']) and time.monotonic() < deadline: time.sleep(0.01)\n"
+                    "  record['promptReturned'] = os.path.exists(os.environ['GUSTTY_SHELL_REPORT_GATE'])\n"
                     " with open(os.environ['GUSTTY_SHELL_CONTEXT_LOG'], 'a') as output: output.write(json.dumps(record) + '\\n')\n"
                     " sys.exit(int(os.environ.get('GUSTTY_SHELL_REPORT_EXIT', '0')))\n"
                     "if sys.argv[1:4] == ['+gustty', 'agents', 'restore']:\n"
@@ -64,6 +72,7 @@ class AgentShellTests(unittest.TestCase):
                                GUSTTY_DISABLE_CODEX_INTEGRATION="0", GUSTTY_DISABLE_CLAUDE_INTEGRATION="0",
                                GUSTTY_SHELL_TEST_LOG=str(log),
                                GUSTTY_SHELL_CONTEXT_LOG=str(root / "contexts.jsonl"),
+                               GUSTTY_SHELL_REPORT_GATE=str(root / "prompt-returned"),
                                GUSTTY_AGENT_ID="", CODEX_THREAD_ID="", CLAUDECODE="",
                                GUSTTY_RESUME_TOKEN="",
                                GHOSTTY_BIN_DIR=str(bin_dir),
@@ -84,9 +93,21 @@ class AgentShellTests(unittest.TestCase):
             result = subprocess.run([shell, *flags, script], env=environment, stdin=subprocess.DEVNULL,
                                     capture_output=True, text=True, timeout=10)
             record = json.loads(log.read_text()) if log.exists() else None
-            if include_context:
-                context_log = root / "contexts.jsonl"
+            # Background reporters have null stdio, so process.communicate()
+            # intentionally does not wait for them. Keep their fixture alive.
+            if expected_reports is None:
+                expected_reports = int(name != "nu" and bool(environment.get("GUSTTY_TERMINAL_ID"))
+                    and bool(environment.get("GUSTTY_CLI"))
+                    and not any(environment.get(key) for key in ("GUSTTY_AGENT_ID", "CODEX_THREAD_ID", "CLAUDECODE")))
+            context_log = root / "contexts.jsonl"
+            deadline = time.monotonic() + 3
+            while True:
                 contexts = [json.loads(line) for line in context_log.read_text().splitlines()] if context_log.exists() else []
+                if len(contexts) >= expected_reports or time.monotonic() >= deadline:
+                    break
+                time.sleep(0.01)
+            self.assertEqual(len(contexts), expected_reports, (contexts, result.stderr))
+            if include_context:
                 return result, record, contexts
             return result, record
 
@@ -160,9 +181,10 @@ class AgentShellTests(unittest.TestCase):
             command = "\n".join(["__gustty_report_integrations", "__gustty_report_integrations", replacement,
                                   "__gustty_report_integrations", "__gustty_report_integrations"])
             with self.subTest(shell=name):
-                result, _, contexts = self.run_shell(name, command=command, include_context=True)
+                result, _, contexts = self.run_shell(name, command=command, include_context=True, expected_reports=2)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(len(contexts), 2, (contexts, result.stderr))
+                contexts.sort(key=lambda context: context["GUSTTY_CLAUDE_WRAPPER"])
                 self.assertEqual(contexts[0]["GUSTTY_CODEX_WRAPPER"], "active")
                 self.assertEqual(contexts[0]["GUSTTY_CLAUDE_WRAPPER"], "active")
                 self.assertEqual(contexts[1]["GUSTTY_CLAUDE_WRAPPER"], "custom_function")
@@ -180,19 +202,34 @@ class AgentShellTests(unittest.TestCase):
                 self.assertEqual(contexts[0]["GUSTTY_DISABLE_CODEX_INTEGRATION"], "1")
                 self.assertEqual(contexts[0]["GUSTTY_CODEX_WRAPPER"], "missing")
 
-    def test_health_retries_are_bounded_and_nested_agents_never_publish(self):
+    def test_health_queues_one_retry_worker_and_nested_agents_never_publish(self):
         command = "\n".join(["__gustty_report_integrations"] * 7)
         for name in SHELLS:
             with self.subTest(shell=name, case="retry"):
                 result, _, contexts = self.run_shell(name, command=command,
                     changes={"GUSTTY_SHELL_REPORT_EXIT": "7"}, include_context=True)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(len(contexts), 3, (contexts, result.stderr))
+                self.assertEqual(len(contexts), 1, (contexts, result.stderr))
+                self.assertTrue(contexts[0]["retry"])
             for key in ("GUSTTY_AGENT_ID", "CODEX_THREAD_ID", "CLAUDECODE"):
                 with self.subTest(shell=name, nested=key):
                     result, _, contexts = self.run_shell(name, command=command, changes={key: "nested"}, include_context=True)
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(contexts, [])
+
+    def test_prompt_and_path_changes_do_not_wait_for_health_reports(self):
+        for name in SHELLS:
+            change_path = 'set -gx PATH /gustty-test-path $PATH' if name == 'fish' else 'export PATH="/gustty-test-path:$PATH"'
+            command = '\n'.join([change_path, '__gustty_report_integrations',
+                                 'printf ready > "$GUSTTY_SHELL_REPORT_GATE"', 'printf prompt-returned'])
+            with self.subTest(shell=name):
+                result, _, contexts = self.run_shell(name, command=command,
+                    changes={"GUSTTY_SHELL_BLOCK_REPORT": "1"}, include_context=True, expected_reports=2)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue(all(context["promptReturned"] and context["retry"] for context in contexts), contexts)
+                self.assertEqual(sum(context["PATH"].startswith('/gustty-test-path:') for context in contexts), 1)
+                self.assertIn('prompt-returned', result.stdout)
+                self.assertNotRegex(result.stdout + result.stderr, r'\[\d+\]|report-shell|Done|disown')
 
     def test_restored_shell_claims_once_and_survives_failure(self):
         token = "00000000-0000-4000-8000-000000000002"

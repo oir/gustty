@@ -28,19 +28,19 @@ function __gustty_report_integrations --on-event fish_prompt
     end
     set -gx GUSTTY_INTEGRATION_SHELL fish
     set -l gustty_health_key "fish|"(string join : -- $PATH)"|$GUSTTY_CODEX_WRAPPER|$GUSTTY_CLAUDE_WRAPPER|$GUSTTY_DISABLE_CODEX_INTEGRATION|$GUSTTY_DISABLE_CLAUDE_INTEGRATION"
-    if test "$gustty_health_key" = "$__gustty_health_sent_key"
+    if test "$gustty_health_key" = "$__gustty_health_queued_key"
         return $gustty_previous_status
     end
-    if test "$gustty_health_key" != "$__gustty_health_retry_key"
-        set -g __gustty_health_retry_key "$gustty_health_key"
-        set -g __gustty_health_attempts 0
-    end
-    if test "$__gustty_health_attempts" -ge 3
-        return $gustty_previous_status
-    end
-    set -g __gustty_health_attempts (math $__gustty_health_attempts + 1)
-    if "$GUSTTY_CLI" +gustty integrations report-shell >/dev/null 2>&1
-        set -g __gustty_health_sent_key "$gustty_health_key"
+    set -g __gustty_health_queued_key "$gustty_health_key"
+    if test -n "$GUSTTY_RESUME_TOKEN"
+        # Restoration needs the parent context before launching the agent.
+        "$GUSTTY_CLI" +gustty integrations report-shell </dev/null >/dev/null 2>&1
+    else
+        # The worker owns bounded retries; unchanged prompts queue nothing.
+        begin
+            "$GUSTTY_CLI" +gustty integrations report-shell --retry </dev/null >/dev/null 2>&1 &
+            disown $last_pid
+        end >/dev/null 2>&1
     end
     return $gustty_previous_status
 end

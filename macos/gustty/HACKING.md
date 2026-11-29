@@ -465,19 +465,22 @@ App-owned `src/shell-integration/gustty/integration.*` helpers observe wrapper
 presence, exported provider opt-outs and PATH at shell prompts. They retain
 their own wrapper definitions only in shell memory for comparison; definitions,
 aliases, prompts and credentials are never sent to the app. The private
-`integrations.report-shell` request has a 100 ms timeout, deduplicates unchanged
-context and retries at most three times per context. Nested agent shells skip
+`integrations.report-shell` worker runs in the background when the context
+changes. Unchanged prompts start no process. Nested agent shells skip
 publication. Reports retain only the allowlisted typed context in memory,
 scoped to a live terminal and discarded when that terminal closes.
 Cleanup is deferred across a registry update, matching agent tracking, so a
 temporary native pane detach/reattach retains the observation.
 
-If the first publication cannot connect or the terminal is not registered yet,
-the CLI starts one short-lived child with only that allowlisted context. It
-retries at most six times with 100 ms socket deadlines and backoff, then exits;
-the foreground shell retains its 100 ms request budget. This lets an idle first
-prompt recover without waiting for another command. Compatibility/configuration
-errors are not retried, and agent subprocesses cannot publish shell context.
+The worker tries at most six times with 100 ms socket deadlines and backoff,
+then exits. This lets an idle first prompt recover if the listener or terminal
+registry is still starting. Compatibility/configuration errors are not retried.
+Every attempt retains the original observation time, so an older retry cannot
+overwrite a newer report. Restoration makes one foreground attempt before
+launching the saved agent, preserving its parent-shell context; on failure it
+starts the same bounded background worker. Normal prompts never wait for socket
+I/O. The explicit integration check can refresh the observation if all attempts
+failed; otherwise the next context change queues a fresh worker.
 
 The agent store records event name and local receipt time only after a provider
 event passes its existing reducer. Rejected events and restored status cannot

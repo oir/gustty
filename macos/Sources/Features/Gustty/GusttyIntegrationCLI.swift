@@ -14,14 +14,17 @@ enum GusttyIntegrationCLI {
         let nested = ["GUSTTY_AGENT_ID", "CODEX_THREAD_ID", "CLAUDECODE"].contains { !(environment[$0] ?? "").isEmpty }
         if args == ["integrations", "report-shell"] || args == ["integrations", "report-shell", "--retry"] {
             guard !nested, let terminal, let context else { return 1 }
-            return reportShell(terminal, context: context, path: path, retry: args.last == "--retry")
+            let observedAt = environment["GUSTTY_SHELL_OBSERVED_AT"].flatMap(TimeInterval.init) ?? Date().timeIntervalSince1970
+            guard observedAt.isFinite, observedAt >= 0 else { return 1 }
+            return reportShell(terminal, context: context, path: path, retry: args.last == "--retry", observedAt: observedAt)
         }
         guard args == ["integrations", "check"] else {
             return emit(.failure("usage", "Use gustty +gustty [--socket PATH] integrations check"), status: 2)
         }
         if !nested, let terminal, let context, context.shell != .unknown {
             _ = try? GusttyControlSocket.request(
-                .init(command: "integrations.report-shell", terminalID: terminal, shellContext: context),
+                .init(command: "integrations.report-shell", terminalID: terminal, shellContext: context,
+                      shellObservedAt: Date().timeIntervalSince1970),
                 path: path, timeoutSeconds: 0.1)
         }
         var snapshot: GusttyIntegrationSnapshot?
@@ -51,26 +54,27 @@ enum GusttyIntegrationCLI {
     }
 
     private static func reportShell(_ terminal: UUID, context: GusttyShellIntegrationContext,
-                                    path: String, retry: Bool) -> Int32 {
+                                    path: String, retry: Bool, observedAt: TimeInterval) -> Int32 {
+        let request = GusttyControlRequest(command: "integrations.report-shell", terminalID: terminal,
+                                           shellContext: context, shellObservedAt: observedAt)
         for attempt in 0..<(retry ? 6 : 1) {
             if attempt > 0 { Thread.sleep(forTimeInterval: 0.1) }
             do {
-                let response = try GusttyControlSocket.request(
-                    .init(command: "integrations.report-shell", terminalID: terminal, shellContext: context),
-                    path: path, timeoutSeconds: 0.1)
+                let response = try GusttyControlSocket.request(request, path: path, timeoutSeconds: 0.1)
                 if response.ok { return 0 }
                 // A terminal can report before its controller is registered.
                 // Configuration/compatibility errors need user action instead.
                 guard response.error?.code == "terminal_not_found" else { return 1 }
             } catch { /* A listener that is still starting is retryable. */ }
         }
-        if !retry { retryShellInBackground(terminal, context: context, path: path) }
+        if !retry { retryShellInBackground(terminal, context: context, path: path, observedAt: observedAt) }
         return 1
     }
 
     /// A bounded CLI child retries without holding up a shell's first prompt.
     /// It exits after six attempts and inherits only the diagnostic allowlist.
-    private static func retryShellInBackground(_ terminal: UUID, context: GusttyShellIntegrationContext, path: String) {
+    private static func retryShellInBackground(_ terminal: UUID, context: GusttyShellIntegrationContext,
+                                               path: String, observedAt: TimeInterval) {
         guard let executable = Bundle.main.executableURL else { return }
         let process = Process()
         process.executableURL = executable
@@ -81,6 +85,7 @@ enum GusttyIntegrationCLI {
             "GUSTTY_CODEX_WRAPPER": context.codex.rawValue, "GUSTTY_CLAUDE_WRAPPER": context.claude.rawValue,
             "GUSTTY_DISABLE_CODEX_INTEGRATION": context.codexDisabled ? "1" : "0",
             "GUSTTY_DISABLE_CLAUDE_INTEGRATION": context.claudeDisabled ? "1" : "0",
+            "GUSTTY_SHELL_OBSERVED_AT": String(observedAt),
         ]
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = FileHandle.nullDevice

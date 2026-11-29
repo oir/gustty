@@ -27,15 +27,15 @@ __gustty_report_integrations() {
     done
     builtin export GUSTTY_INTEGRATION_SHELL=zsh
     builtin local gustty_health_key="zsh|$PATH|$GUSTTY_CODEX_WRAPPER|$GUSTTY_CLAUDE_WRAPPER|$GUSTTY_DISABLE_CODEX_INTEGRATION|$GUSTTY_DISABLE_CLAUDE_INTEGRATION"
-    [[ $gustty_health_key != $__gustty_health_sent_key ]] || return 0
-    if [[ $gustty_health_key != $__gustty_health_retry_key ]]; then
-        builtin typeset -g __gustty_health_retry_key=$gustty_health_key
-        builtin typeset -gi __gustty_health_attempts=0
-    fi
-    (( __gustty_health_attempts < 3 )) || return 0
-    (( __gustty_health_attempts += 1 ))
-    if "$GUSTTY_CLI" +gustty integrations report-shell >/dev/null 2>&1; then
-        builtin typeset -g __gustty_health_sent_key=$gustty_health_key
+    [[ $gustty_health_key != $__gustty_health_queued_key ]] || return 0
+    builtin typeset -g __gustty_health_queued_key=$gustty_health_key
+    if [[ -n $GUSTTY_RESUME_TOKEN ]]; then
+        # Restoration needs the parent context before launching the agent.
+        "$GUSTTY_CLI" +gustty integrations report-shell </dev/null >/dev/null 2>&1
+    else
+        # The worker owns bounded retries. A subshell keeps job notices and $!
+        # out of the interactive shell; unchanged prompts queue nothing.
+        ("$GUSTTY_CLI" +gustty integrations report-shell --retry </dev/null >/dev/null 2>&1 &!) >/dev/null 2>&1
     fi
     return 0
 }

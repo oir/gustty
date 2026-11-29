@@ -73,9 +73,12 @@ extension GusttyControlCommand {
             try arguments.check([.terminalID])
             return .integration(.snapshot(request.terminalID))
         case "integrations.report-shell":
-            try arguments.check([.terminalID, .shellContext], required: [.terminalID, .shellContext])
+            try arguments.check([.terminalID, .shellContext, .shellObservedAt], required: [.terminalID, .shellContext])
             guard request.shellContext!.isValid else { throw arguments.invalid("Invalid shell integration context") }
-            return .integration(.report(request.terminalID!, request.shellContext!))
+            if let time = request.shellObservedAt, !time.isFinite || time < 0 {
+                throw arguments.invalid("Invalid shell observation time")
+            }
+            return .integration(.report(request.terminalID!, request.shellContext!, observedAt: request.shellObservedAt))
         case "agents.add-fixture", "agents.register-codex", "agents.register-claude":
             let provider: GusttyAgentResume.Provider? = switch request.command {
             case "agents.register-codex": .codex
@@ -200,7 +203,7 @@ extension GusttyControlCommand {
         enum Field: String {
             case terminalID, windowID, tabID, name, workingDirectory, agentID, status, processID, codexEvent, claudeEvent
             case paneID, direction, date, eventID, taskID, resumeContext, resumeToken, targetPaneID, amount, utilityToken
-            case utilityBundlePath, utilityCommand, shellContext
+            case utilityBundlePath, utilityCommand, shellContext, shellObservedAt
         }
         let request: GusttyControlRequest
         let supplied: Set<Field>
@@ -218,6 +221,7 @@ extension GusttyControlCommand {
                 .utilityToken: request.utilityToken != nil,
                 .utilityBundlePath: request.utilityBundlePath != nil, .utilityCommand: request.utilityCommand != nil,
                 .shellContext: request.shellContext != nil,
+                .shellObservedAt: request.shellObservedAt != nil,
             ]
             supplied = Set(fields.compactMap { $0.value ? $0.key : nil })
         }

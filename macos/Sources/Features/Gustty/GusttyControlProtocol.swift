@@ -27,6 +27,7 @@ struct GusttyControlRequest: Codable, Sendable {
     var utilityBundlePath: String?
     var utilityCommand: String?
     var shellContext: GusttyShellIntegrationContext?
+    var shellObservedAt: TimeInterval?
 }
 
 struct GusttyPaneInfo: Codable, Equatable, Identifiable, Sendable {

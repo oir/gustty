@@ -461,6 +461,8 @@ sys.exit(17)
         status, output, _ = self.invoke(["integrations", "report-shell", "--retry"])
         self.assertEqual((status, output), (1, b""))
         self.assertEqual(len(server.requests), 6)
+        self.assertTrue(all(request == server.requests[0] for request in server.requests))
+        self.assertIsInstance(server.requests[0]["shellObservedAt"], (int, float))
         self.assertLess(time.monotonic() - started, 3)
         code = "unknown_command"
         status, output, _ = self.invoke(["integrations", "report-shell"])
