@@ -354,15 +354,22 @@ panes/windows and clears when Gustty quits.
 
 The default socket is `/tmp/gustty-UID/BUNDLE_IDENTIFIER.sock`; for example,
 the ordinary Debug app uses `local.gustty.debug.sock`. The CLI uses its own
-executable's bundle identity. `GUSTTY_SOCKET` selects a custom endpoint for
-either the app or client; `--socket` overrides it for a CLI invocation:
+executable's bundle identity unless `GUSTTY_SOCKET` selects the calling terminal's
+endpoint; `--socket` overrides it for a CLI invocation. To launch an app with a
+custom listener, set `GUSTTY_APP_SOCKET`:
 
 ```sh
 open -n -a "$PWD/macos/build/Debug/Gustty.app" \
-  --env "GUSTTY_SOCKET=/tmp/gustty-$(id -u)/experiment.sock"
+  --env "GUSTTY_APP_SOCKET=/tmp/gustty-$(id -u)/experiment.sock"
 macos/build/Debug/Gustty.app/Contents/MacOS/gustty +gustty \
   --socket "/tmp/gustty-$(id -u)/experiment.sock" terminals list
 ```
+
+The app consumes `GUSTTY_APP_SOCKET` at startup and exports its selected endpoint
+as `GUSTTY_SOCKET` to its terminals. Starting another app from one of those
+terminals uses the new app's bundle identity; it does not try to bind the
+parent app's listener. Give each simultaneous copy of the same bundle identity
+a different explicit listener path.
 
 Use a short path in a private directory. The parent must be owned by the current
 user with mode `0700`, the socket uses `0600`, and the endpoint must fit macOS's

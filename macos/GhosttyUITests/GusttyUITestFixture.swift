@@ -63,7 +63,7 @@ extension GhosttyCustomConfigCase {
         let runtime = temp.appendingPathComponent("gustty-\(name)-\(UUID())")
         let app = try ghosttyApplication(defaultsSuite: nil, restoreState: kind == .restoration || restoreState ? nil : false,
                                          applicationURL: appURL)
-        app.launchEnvironment.merge(["GUSTTY_SOCKET": socket, "GUSTTY_DISABLE_CONTROL": "0",
+        app.launchEnvironment.merge(["GUSTTY_APP_SOCKET": socket, "GUSTTY_DISABLE_CONTROL": "0",
                                      "GUSTTY_DISABLE_SIDEBAR": "0",
                                      "GUSTTY_TEST_EXTENSION_ROOT": runtime.appendingPathComponent("managed-extensions").path]) { _, new in new }
         // Never terminate an already running app as part of fixture setup.

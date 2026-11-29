@@ -7,6 +7,13 @@ if CommandLine.arguments.dropFirst().first == "+gustty" {
 }
 
 #if DEBUG || GUSTTY_LOCAL_BUILD
+// A new GUI app owns its endpoint even when launched from another Gustty
+// terminal. +gustty commands above retain the caller's endpoint. Consume the
+// explicit listener override once so nested app launches cannot inherit it.
+let gusttyControlPath = GusttyControlSocket.appPath
+unsetenv("GUSTTY_APP_SOCKET")
+setenv("GUSTTY_SOCKET", gusttyControlPath, 1)
+
 // An optimized core prefers GHOSTTY_RESOURCES_DIR over bundle discovery.
 // Launching Gustty from another terminal must not load that app's shell
 // scripts instead of our agent integration. Set this before ghostty_init

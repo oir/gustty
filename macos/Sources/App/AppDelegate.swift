@@ -255,7 +255,7 @@ class AppDelegate: NSObject,
         // Local Gustty builds expose their own endpoint; distribution Ghostty
         // builds retain upstream behavior. Explicit paths support isolated tests.
         if ProcessInfo.processInfo.environment["GUSTTY_DISABLE_CONTROL"] != "1" {
-            let path = ProcessInfo.processInfo.environment["GUSTTY_SOCKET"] ?? GusttyControlSocket.defaultPath()
+            let path = GusttyControlSocket.appPath
             do {
                 gusttyControlServer = try GusttyControlServer(path: path) { request in
                     await GusttyControlRouter.execute(request)

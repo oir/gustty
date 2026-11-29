@@ -104,7 +104,7 @@ terminal text, or screenshots. Its result checks statuses and exit, not tool ide
     with tempfile.TemporaryDirectory(prefix="gustty-live-", dir="/tmp") as endpoint, \
             (run / "states.jsonl").open("w") as states:
         socket = str(Path(endpoint) / "control.sock")
-        environment = dict(os.environ, GHOSTTY_CONFIG_PATH=str(config), GUSTTY_SOCKET=socket,
+        environment = dict(os.environ, GHOSTTY_CONFIG_PATH=str(config), GUSTTY_APP_SOCKET=socket,
                            GUSTTY_DISABLE_CONTROL="0", GUSTTY_DISABLE_SIDEBAR="0",
                            GUSTTY_DISABLE_CODEX_INTEGRATION="0", ZDOTDIR=str(run))
         # Don't accidentally inherit another Codex session's identity.

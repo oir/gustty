@@ -397,8 +397,7 @@ extension Ghostty {
                 // Always overwrite inherited values: a new tab/split owns a new
                 // UUID even when its shell inherits another terminal's environment.
                 surface_cfg.environmentVariables["GUSTTY_TERMINAL_ID"] = id.uuidString
-                surface_cfg.environmentVariables["GUSTTY_SOCKET"] = ProcessInfo.processInfo.environment["GUSTTY_SOCKET"]
-                    ?? GusttyControlSocket.defaultPath()
+                surface_cfg.environmentVariables["GUSTTY_SOCKET"] = GusttyControlSocket.appPath
                 surface_cfg.environmentVariables["GUSTTY_CLI"] = Bundle.main.executablePath
                 // A new terminal is independent even if the GUI was launched
                 // from an agent's shell. Nested processes inside it still inherit

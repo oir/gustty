@@ -6,6 +6,24 @@ import Testing
 struct GusttyControlSocketTests {
     private func endpoint() -> String { "/tmp/tsty-\(UUID().uuidString)/control.sock" }
 
+    @Test func appStartupPublishesItsEndpointAndConsumesTheListenerOverride() throws {
+        let exported = try #require(getenv("GUSTTY_SOCKET"))
+        #expect(String(cString: exported) == GusttyControlSocket.appPath)
+        #expect(getenv("GUSTTY_APP_SOCKET") == nil)
+    }
+
+    @Test func appListenerIgnoresInheritedClientEndpointAndUsesItsOwnIdentity() throws {
+        let inherited = ["GUSTTY_SOCKET": "/tmp/parent.sock", "GUSTTY_TERMINAL_ID": UUID().uuidString]
+        let own = GusttyControlSocket.defaultPath(bundleID: "local.gustty.child")
+        #expect(GusttyControlSocket.appPath(environment: inherited, bundleID: "local.gustty.child") == own)
+        var explicit = inherited
+        explicit["GUSTTY_APP_SOCKET"] = "/tmp/isolated.sock"
+        #expect(GusttyControlSocket.appPath(environment: explicit, bundleID: "local.gustty.child") == "/tmp/isolated.sock")
+        // The same environment still targets the parent for CLI invocations.
+        #expect(try GusttyCLI.parse(["terminals", "list"], environment: explicit).path == "/tmp/parent.sock")
+        #expect(try GusttyCLI.parse(["--socket", "/tmp/other.sock", "terminals", "list"], environment: explicit).path == "/tmp/other.sock")
+    }
+
     @Test func roundTripAndEndpointCollision() async throws {
         let path = endpoint()
         defer { try? FileManager.default.removeItem(atPath: (path as NSString).deletingLastPathComponent) }

@@ -236,7 +236,7 @@ final class GhosttyRestorationUITests: GhosttyCustomConfigCase {
         app.launchEnvironment["GHOSTTY_CLEAR_USER_DEFAULTS"] = nil
         app.launchEnvironment["GUSTTY_DISABLE_CONTROL"] = "0"
         app.launchEnvironment["GUSTTY_DISABLE_SIDEBAR"] = "0"
-        app.launchEnvironment["GUSTTY_SOCKET"] = socket
+        app.launchEnvironment["GUSTTY_APP_SOCKET"] = socket
         app.launchEnvironment["GHOSTTY_RESTORATION_PHASE"] = "before-quit"
         defer { app.terminate() }
         app.launch()

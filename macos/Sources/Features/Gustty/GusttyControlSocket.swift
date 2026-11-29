@@ -14,6 +14,14 @@ enum GusttyControlSocket {
         "\(directory)/\(bundleID).sock"
     }
 
+    // Capture the app-only override before main.swift removes it from child
+    // inheritance. GUSTTY_SOCKET belongs to CLI callers, not new app instances.
+    static let appPath = appPath(environment: ProcessInfo.processInfo.environment)
+
+    static func appPath(environment: [String: String], bundleID: String = Bundle.main.bundleIdentifier ?? "local.gustty.debug") -> String {
+        environment["GUSTTY_APP_SOCKET"] ?? defaultPath(bundleID: bundleID)
+    }
+
     static func address(_ path: String) throws -> sockaddr_un {
         var address = sockaddr_un()
         let bytes = Array(path.utf8) + [UInt8(0)]

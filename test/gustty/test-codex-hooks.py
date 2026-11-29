@@ -127,7 +127,7 @@ This is diagnosis of the missing Blocked state, not a passing I4 check.
     with tempfile.TemporaryDirectory(prefix="gustty-hooks-", dir="/tmp") as endpoint, \
             (run / "states.jsonl").open("w") as states:
         socket = str(Path(endpoint) / "control.sock")
-        environment = dict(os.environ, GHOSTTY_CONFIG_PATH=str(config), GUSTTY_SOCKET=socket,
+        environment = dict(os.environ, GHOSTTY_CONFIG_PATH=str(config), GUSTTY_APP_SOCKET=socket,
                            GUSTTY_DISABLE_CONTROL="0", GUSTTY_DISABLE_SIDEBAR="0", GUSTTY_HOOK_TRACE=str(trace))
         environment.pop("CODEX_THREAD_ID", None)
         environment.pop("GUSTTY_AGENT_ID", None)
