@@ -575,11 +575,9 @@ approvals and remembered command rules remain provider-owned; Gustty never turns
 them into launch flags. The provider also reads its current configuration, so the
 printed options are CLI overrides, not a report of its effective permissions.
 
-[GusttyLegacyRestoration](../Sources/Features/Gustty/GusttyLegacyRestoration.swift)
-reads older spaces archives as visible native windows. Migration preserves
-terminal layouts/directories and resumable references, obeys `window-save-state`,
-and avoids decoding a hidden terminal again when AppKit already restored it.
-New archives omit spaces metadata. Tabs that hosted utilities remain session-only.
+[GusttyWindowRestoration](../Sources/Features/Gustty/GusttyWindowRestoration.swift)
+adds a stable tab ID to the native terminal archive. AppKit restores the native
+windows and tab groups.
 
 ## Tests and evidence
 

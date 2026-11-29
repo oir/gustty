@@ -29,6 +29,16 @@ struct TerminalRestorableTests {
         #expect(restored.tabColor == .green && restored.titleOverride == "Project shell")
     }
 
+    @Test func tabMetadataReadsOldMembershipButWritesOnlyIdentity() throws {
+        let id = UUID()
+        let old: [String: Any] = ["tabID": id.uuidString,
+                                  "space": ["id": UUID().uuidString, "name": "Project", "tabIDs": []]]
+        let decoded = try JSONDecoder().decode(GusttyWindowRestoration.self, from: JSONSerialization.data(withJSONObject: old))
+        #expect(decoded.tabID == id)
+        let encoded = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(decoded)) as? [String: Any])
+        #expect(Set(encoded.keys) == ["tabID"])
+    }
+
     @MainActor
     @Test func quickTerminalRestorableFromV1() throws {
         /* v1

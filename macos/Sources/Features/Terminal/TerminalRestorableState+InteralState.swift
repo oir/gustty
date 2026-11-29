@@ -16,7 +16,7 @@ extension TerminalRestorableState {
         let tabColor: TerminalTabColor?
         let titleOverride: String?
 
-        // MARK: - Version 8 (Gustty workspace membership)
+        // MARK: - Version 8 (Gustty tab identity)
         var gustty: GusttyWindowRestoration?
     }
 }

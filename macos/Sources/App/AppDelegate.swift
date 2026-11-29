@@ -207,10 +207,6 @@ class AppDelegate: NSObject,
     // MARK: - NSApplicationDelegate
 
     func applicationWillFinishLaunching(_ notification: Notification) {
-        if GusttyWindowController.isEnabled {
-            NotificationCenter.default.addObserver(self, selector: #selector(gusttyDidFinishRestoringWindows),
-                                                   name: NSApplication.didFinishRestoringWindowsNotification, object: NSApp)
-        }
         // Nib labels are shared with upstream builds; use this build's app name.
         let appName = AppInfo.displayName
         NSApp.mainMenu?.items.first?.title = appName
@@ -244,10 +240,6 @@ class AppDelegate: NSObject,
             // Manual autofill via the `Edit => AutoFill` menu item still work as expected.
             "NSAutoFillHeuristicControllerEnabled": false,
         ])
-    }
-
-    @MainActor @objc private func gusttyDidFinishRestoringWindows(_ notification: Notification) {
-        GusttyLegacyRestoration.shared.finish()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -1025,10 +1017,6 @@ class AppDelegate: NSObject,
 
     func application(_ app: NSApplication, didDecodeRestorableState coder: NSCoder) {
         Self.logger.debug("application will restore window state")
-        if ghostty.config.windowSaveState != "never" {
-            GusttyLegacyRestoration.shared.decode(with: coder)
-        }
-
         // Decode our quick terminal state.
         if ghostty.config.windowSaveState != "never",
             let state = QuickTerminalRestorableState(coder: coder) {
