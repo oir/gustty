@@ -394,18 +394,7 @@ extension Ghostty {
             gusttyLaunchWorkingDirectory = surface_cfg.workingDirectory
             #if DEBUG || GUSTTY_LOCAL_BUILD
             if GusttyWindowController.isEnabled {
-                // Always overwrite inherited values: a new tab/split owns a new
-                // UUID even when its shell inherits another terminal's environment.
-                surface_cfg.environmentVariables["GUSTTY_TERMINAL_ID"] = id.uuidString
-                surface_cfg.environmentVariables["GUSTTY_SOCKET"] = GusttyControlSocket.appPath
-                surface_cfg.environmentVariables["GUSTTY_CLI"] = Bundle.main.executablePath
-                // A new terminal is independent even if the GUI was launched
-                // from an agent's shell. Nested processes inside it still inherit
-                // their own agent identity and bypass automatic registration.
-                surface_cfg.environmentVariables["GUSTTY_AGENT_ID"] = ""
-                surface_cfg.environmentVariables["CODEX_THREAD_ID"] = ""
-                surface_cfg.environmentVariables["CLAUDECODE"] = ""
-                surface_cfg.environmentVariables["GUSTTY_RESUME_TOKEN"] = surface_cfg.gusttyResumeToken?.uuidString ?? ""
+                GusttyTerminalEnvironment.prepare(&surface_cfg, terminalID: id)
             }
             #endif
             let surface = surface_cfg.withCValue(view: self) { surface_cfg_c in

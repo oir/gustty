@@ -14,6 +14,10 @@ let gusttyControlPath = GusttyControlSocket.appPath
 unsetenv("GUSTTY_APP_SOCKET")
 setenv("GUSTTY_SOCKET", gusttyControlPath, 1)
 
+// +gustty commands retain their caller's agent context. A new GUI app must
+// not carry it into independent terminals, even as defined-but-empty values.
+for name in GusttyTerminalEnvironment.agentVariables { unsetenv(name) }
+
 // An optimized core prefers GHOSTTY_RESOURCES_DIR over bundle discovery.
 // Launching Gustty from another terminal must not load that app's shell
 // scripts instead of our agent integration. Set this before ghostty_init
