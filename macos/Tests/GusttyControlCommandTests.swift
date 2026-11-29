@@ -33,8 +33,8 @@ struct GusttyControlCommandTests {
             .init(.init(command: "integrations.snapshot"), "integration", allowed: ["terminalID"]),
             .init(.init(command: "integrations.report-shell", terminalID: id,
                         shellContext: .init(shell: .zsh, searchPath: "/tmp", codex: .active, claude: .active,
-                                            codexDisabled: false, claudeDisabled: false)), "integration",
-                  allowed: ["terminalID", "shellContext"], required: ["terminalID", "shellContext"]),
+                                            codexDisabled: false, claudeDisabled: false), shellObservedAt: 100), "integration",
+                  allowed: ["terminalID", "shellContext", "shellObservedAt"], required: ["terminalID", "shellContext"]),
             .init(.init(command: "agenda.list"), "agenda", allowed: ["date"]),
             .init(.init(command: "tasks.list"), "tasks"),
             .init(.init(command: "utility.list"), "utility"),
@@ -176,7 +176,8 @@ struct GusttyControlCommandTests {
                      #"{"version":1,"command":"list","amount":-1}"#,
                      #"{"version":1,"command":"list","amount":65536}"#,
                      #"{"version":1,"command":"list","processID":2147483648}"#,
-                     #"{"version":1,"command":"list","status":true}"#] {
+                     #"{"version":1,"command":"list","status":true}"#,
+                     #"{"version":1,"command":"integrations.report-shell","shellObservedAt":"yesterday"}"#] {
             #expect(throws: (any Error).self) { try JSONDecoder().decode(GusttyControlRequest.self, from: Data(json.utf8)) }
         }
     }
@@ -210,6 +211,7 @@ struct GusttyControlCommandTests {
          "paneID": id.uuidString, "direction": "right", "date": "2026-01-01", "eventID": id.uuidString,
          "taskID": id.uuidString, "resumeToken": id.uuidString, "targetPaneID": other.uuidString, "amount": 10, "utilityToken": other.uuidString,
          "utilityBundlePath": "/tmp/Example.gustty", "utilityCommand": #"{"action":"list"}"#,
+         "shellObservedAt": 100,
          "shellContext": ["shell": "zsh", "searchPath": "/tmp", "codex": "active", "claude": "active",
                           "codexDisabled": false, "claudeDisabled": false],
          "resumeContext": ["provider": "codex", "workingDirectory": "/tmp", "options": [], "canRelaunchWithoutSession": false]]
