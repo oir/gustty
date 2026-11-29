@@ -95,7 +95,7 @@ final class GusttyClaudeUITests: GhosttyCustomConfigCase {
         app.typeText("preserve-")
         try updateConfig(configuration + """
 
-        gustty-agent-icon = color
+        gustty-agent-icon = mono
         gustty-agent-label = provider
         gustty-agent-show-folder = false
         gustty-sidebar-width = 260
@@ -105,7 +105,7 @@ final class GusttyClaudeUITests: GhosttyCustomConfigCase {
         waitForRow(codex, title: "Codex", value: "Working, Codex", width: 236, in: window)
         waitForRow(claude, title: "Claude Code", value: "Working, Claude Code", width: 236, in: window)
         XCTAssertEqual(try focusedID(binary, socket), writing)
-        capture(window, named: "claude-config-01-color-provider-labels")
+        capture(window, named: "claude-config-01-mono-provider-labels")
 
         try updateConfig(configuration + """
 

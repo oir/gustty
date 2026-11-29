@@ -15,14 +15,14 @@ struct ConfigTests {
             : dark.temporaryFile.path
         let config = try TemporaryConfig("""
         theme = \(theme)
-        gustty-agent-icon = color
+        gustty-agent-icon = mono
         gustty-agent-label = provider
         gustty-agent-show-folder = false
         gustty-sidebar-width = 264
         gustty-agent-sort = fixed
         gustty-agent-status-display = both
         """)
-        #expect(config.gustty.appearance == GusttyAppearance(agentIcon: .color, agentLabel: .provider,
+        #expect(config.gustty.appearance == GusttyAppearance(agentIcon: .mono, agentLabel: .provider,
                                                               showFolder: false, sidebarWidth: 264, agentSort: .fixed,
                                                               statusDisplay: .both))
         #expect(config.errors.isEmpty)
@@ -37,7 +37,7 @@ struct ConfigTests {
         #expect(config.gustty.appearance.agentSort == .priority)
         #expect(config.gustty.appearance.statusDisplay == .icons)
         #expect(config.errors.isEmpty)
-        #expect(clone.gustty.appearance.agentIcon == .color)
+        #expect(clone.gustty.appearance.agentIcon == .mono)
         #expect(clone.gustty.appearance.agentSort == .fixed)
         #expect(clone.gustty.appearance.statusDisplay == .both)
         #expect(clone.errors.isEmpty)
@@ -57,7 +57,7 @@ struct ConfigTests {
         #expect(clone.errors.isEmpty)
         try config.reload("gustty-agent-icon = monochrome\nunknown-key = true\n")
         #expect(config.errors.count == 2)
-        #expect(config.errors.contains { $0.contains("expected color or none") })
+        #expect(config.errors.contains { $0.contains("expected color, mono, or none") })
         #expect(config.errors.contains { $0.contains("unknown-key: unknown field") })
     }
 

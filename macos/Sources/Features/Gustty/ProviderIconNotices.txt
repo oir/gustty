@@ -1,9 +1,21 @@
 Codex and Claude Code provider icons
 
-From LobeHub Icons (https://github.com/lobehub/lobe-icons), via the Herdr app
-defaults/icons catalog. SVG dimensions normalized for the macOS asset catalog.
-The icons retain the supplied artwork and colors, including the Codex tile and gradient.
-Codex SVG arc flags use explicit separators for compatibility with macOS CoreSVG.
+From LobeHub Icons (https://github.com/lobehub/lobe-icons).
+
+Color variants: obtained via the Herdr app defaults/icons catalog. They retain
+the supplied artwork and colors, including the Codex tile and gradient.
+
+Mono variants: obtained directly from LobeHub at revision
+05260484d9f4de68f90cc87a634ae68fa4043efd:
+https://github.com/lobehub/lobe-icons/blob/05260484d9f4de68f90cc87a634ae68fa4043efd/packages/static-svg/icons/claudecode.svg
+https://github.com/lobehub/lobe-icons/blob/05260484d9f4de68f90cc87a634ae68fa4043efd/packages/static-svg/icons/codex.svg
+These supplied monochrome designs use currentColor; Gustty renders them as
+template images in the sidebar's text color.
+
+SVG dimensions are normalized for the macOS asset catalog and web-only layout
+styles are omitted. Codex SVG arc flags use explicit separators for compatibility
+with macOS CoreSVG. These adjustments preserve the artwork's shapes and proportions.
+
 Brand names and marks belong to their respective owners.
 Gustty is an independent project. These icons identify the supported providers;
 their inclusion does not imply affiliation with or endorsement by OpenAI or Anthropic.

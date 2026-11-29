@@ -911,7 +911,7 @@
       "notices": [
         {
           "path": "notices/Provider-icons/ProviderIconNotices.txt",
-          "sha256": "7c7d75b8136f2af62e760d526c803005eba9573e639abe8250ff7ec83413ba55",
+          "sha256": "f67230f88127e35b1c16e6dd503d8ecf77589b3b768e147db68f5a13e84dac23",
           "origin": {
             "repo_path": "macos/Sources/Features/Gustty/ProviderIconNotices.txt"
           }

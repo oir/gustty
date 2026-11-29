@@ -2,7 +2,7 @@ import Foundation
 
 /// App-owned preferences; terminal settings continue to use Ghostty's parser.
 struct GusttyAppearance: Equatable {
-    enum Icon: String { case color, none }
+    enum Icon: String { case color, mono, none }
     enum Label: String { case title, provider }
     enum AgentSort: String { case fixed, priority }
     enum StatusDisplay: String { case icons, text, both }
@@ -26,7 +26,7 @@ struct GusttyAppearance: Equatable {
         case "gustty-agent-icon":
             if value == "" { agentIcon = defaults.agentIcon; return nil }
             guard let value, let icon = Icon(rawValue: value) else {
-                return "expected color or none"
+                return "expected color, mono, or none"
             }
             agentIcon = icon
         case "gustty-agent-label":

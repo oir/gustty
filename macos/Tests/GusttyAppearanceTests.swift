@@ -137,7 +137,7 @@ struct GusttyAppearanceTests {
         let files = try Files()
         let path = try files.write("settings", """
         \u{FEFF}# App and terminal settings share a file.
-        gustty-agent-icon = "color"
+        gustty-agent-icon = "mono"
         gustty-agent-label = provider
         gustty-agent-show-folder = false
         gustty-sidebar-width = 264.5
@@ -147,7 +147,7 @@ struct GusttyAppearanceTests {
         let config = files.load(path)
         defer { ghostty_config_free(config) }
         let app = GusttyConfig(diagnostics: diagnostics(config))
-        #expect(app.appearance == GusttyAppearance(agentIcon: .color, agentLabel: .provider,
+        #expect(app.appearance == GusttyAppearance(agentIcon: .mono, agentLabel: .provider,
                                                    showFolder: false, sidebarWidth: 264.5))
         #expect(app.errors(in: diagnostics(config)).isEmpty)
         var font: Float = 0

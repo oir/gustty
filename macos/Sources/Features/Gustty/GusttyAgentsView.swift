@@ -214,10 +214,15 @@ struct GusttyAgentsView: View {
     }
 
     private func providerIcon(_ source: String) -> some View {
-        Group {
+        let mono = appearance.agentIcon == .mono
+        return Group {
             switch source {
-            case "codex": Image("GusttyCodexColor").renderingMode(.original).resizable()
-            case "claude": Image("GusttyClaudeColor").renderingMode(.original).resizable()
+            case "codex":
+                Image(mono ? "GusttyCodexMono" : "GusttyCodexColor")
+                    .renderingMode(mono ? .template : .original).resizable()
+            case "claude":
+                Image(mono ? "GusttyClaudeMono" : "GusttyClaudeColor")
+                    .renderingMode(mono ? .template : .original).resizable()
             default: Image(systemName: "terminal").resizable().foregroundColor(colors.secondary)
             }
         }

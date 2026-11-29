@@ -33,10 +33,12 @@ tab drag when the tab bar moves to a sibling tab of a different size.
 For baseline comparisons, `GUSTTY_DISABLE_SIDEBAR=1` hides the sidebar and toast
 overlay without disabling tracking or CLI control.
 
-Sidebar provider icons use the supplied LobeHub color artwork from Herdr's icon
-catalog. Keep their original rendering and the Codex tile/gradient; theme colors
-apply to sidebar text and status indicators. `gustty-agent-icon` accepts `color`
-(the default) or `none`. Provider attribution ships in
+Sidebar provider icons use LobeHub's supplied artwork. The color assets came
+through Herdr's icon catalog; the mono assets come directly from the pinned
+LobeHub revision recorded in the notices. Preserve their shapes and proportions.
+`gustty-agent-icon` accepts `color` (the default), `mono`, or `none`. Color keeps
+the supplied colors and Codex tile/gradient. Mono uses template images that
+follow the sidebar's theme text color. Provider attribution ships in
 [ProviderIconNotices.txt](../Sources/Features/Gustty/ProviderIconNotices.txt) and
 the combined app notices.
 

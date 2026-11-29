@@ -163,7 +163,7 @@ Gustty adds these settings:
 
 | Setting                          | Default      | Values                                                            |
 | -------------------------------- | ------------ | ----------------------------------------------------------------- |
-| `gustty-agent-icon`              | `color`      | `color`, `none`                                                   |
+| `gustty-agent-icon`              | `color`      | `color`, `mono`, `none`                                           |
 | `gustty-agent-label`             | `title`      | `title` for the pane/session title, `provider` for Codex/Claude Code |
 | `gustty-agent-sort`              | `priority`   | `fixed` registration order, `priority` collapsible status sections   |
 | `gustty-agent-status-display`    | `icons`      | `icons`, `text`, `both`                                             |
@@ -178,9 +178,11 @@ Gustty adds these settings:
 | `gustty-codex-version-check`      | `true`       | `true`, `false`                                                    |
 | `gustty-claude-version-check`     | `true`       | `true`, `false`                                                    |
 
-Provider icons retain their supplied colors. Use `gustty-agent-icon = none` to
-hide them. Gustty is an independent project; the icons identify the supported
-providers and do not imply affiliation with or endorsement by OpenAI or Anthropic.
+Provider icons use LobeHub's supplied color artwork by default. Set
+`gustty-agent-icon = mono` to use LobeHub's monochrome variants in the sidebar's
+text color, or `none` to hide them. Gustty is an independent project; the icons
+identify the supported providers and do not imply affiliation with or endorsement
+by OpenAI or Anthropic.
 See the [provider icon notices](macos/Sources/Features/Gustty/ProviderIconNotices.txt)
 for attribution and license terms.
 
