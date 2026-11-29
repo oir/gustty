@@ -13,6 +13,9 @@ enum GusttyControlSocket {
     // A valid registration can contain 8 KiB of launch options and two 4 KiB
     // paths. Leave room for JSON escaping, field names, identities and framing.
     static let requestLimit = 64 * 1024
+    // Reserved for admission rejection, before a command reaches its handler.
+    static let busyCode = "server_busy"
+    static var busyResponse: GusttyControlResponse { .failure(busyCode, "Gustty control is busy. Try again shortly") }
 
     static func defaultPath(bundleID: String = Bundle.main.bundleIdentifier ?? "local.gustty.debug") -> String {
         "\(directory)/\(bundleID).sock"
@@ -89,11 +92,26 @@ enum GusttyControlSocket {
     }
 
     static func request(_ request: GusttyControlRequest, path: String, timeoutSeconds: TimeInterval = 5) throws -> GusttyControlResponse {
+        let data = try JSONEncoder().encode(request)
+        let deadline = ProcessInfo.processInfo.systemUptime + timeoutSeconds
+        while true {
+            let response = try exchange(data, path: path, deadline: deadline)
+            // Only an explicit refusal before dispatch is safe to retry. A lost
+            // connection/response may follow a completed mutation; never replay it.
+            guard !response.ok, response.error?.code == busyCode,
+                  deadline - ProcessInfo.processInfo.systemUptime > 0.025 else { return response }
+            Thread.sleep(forTimeInterval: min(0.05, (deadline - ProcessInfo.processInfo.systemUptime) / 2))
+        }
+    }
+
+    private static func exchange(_ data: Data, path: String, deadline: TimeInterval) throws -> GusttyControlResponse {
+        let remaining = deadline - ProcessInfo.processInfo.systemUptime
+        guard remaining > 0 else { throw SocketError(message: "Timed out waiting for control capacity") }
         var address = try address(path)
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { throw SocketError("create socket") }
         defer { close(fd) }
-        try configure(fd, timeoutSeconds: timeoutSeconds)
+        try configure(fd, timeoutSeconds: remaining)
         let connected = withUnsafePointer(to: &address) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
                 connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
@@ -104,9 +122,11 @@ enum GusttyControlSocket {
         guard getpeereid(fd, &peerUID, &peerGID) == 0, peerUID == geteuid() else {
             throw SocketError(message: "Control server must belong to the current user")
         }
-        try writeFrame(fd, data: JSONEncoder().encode(request))
+        try writeFrame(fd, data: data)
+        let readBudget = deadline - ProcessInfo.processInfo.systemUptime
+        guard readBudget > 0 else { throw SocketError(message: "Timed out waiting for control response") }
         let response = try JSONDecoder().decode(GusttyControlResponse.self,
-                                                from: readFrame(fd, limit: 2 * 1024 * 1024, timeoutSeconds: timeoutSeconds))
+                                                from: readFrame(fd, limit: 2 * 1024 * 1024, timeoutSeconds: readBudget))
         guard response.version == 1 else { throw SocketError(message: "Unsupported control response version") }
         return response
     }
@@ -118,7 +138,10 @@ final class GusttyControlServer: @unchecked Sendable {
     typealias Handler = @Sendable (GusttyControlRequest) async -> GusttyControlResponse
     private let source: DispatchSourceRead
     private let stopped = DispatchGroup()
-    private let slots = DispatchSemaphore(value: 8)
+    // Keep I/O bounded while leaving room to read and reject a burst cleanly
+    // when all eight command handlers are occupied.
+    private let slots = DispatchSemaphore(value: 32)
+    private let handlers = DispatchSemaphore(value: 8)
     private let workers = DispatchQueue(label: "gustty.control.clients", attributes: .concurrent)
     private let handler: Handler
 
@@ -169,7 +192,7 @@ final class GusttyControlServer: @unchecked Sendable {
         }
         guard bindResult == 0 else { throw GusttyControlSocket.SocketError("bind control socket") }
         bound = true
-        guard chmod(path, 0o600) == 0, listen(fd, 8) == 0, fcntl(fd, F_SETFL, O_NONBLOCK) == 0 else {
+        guard chmod(path, 0o600) == 0, listen(fd, 32) == 0, fcntl(fd, F_SETFL, O_NONBLOCK) == 0 else {
             throw GusttyControlSocket.SocketError("listen on control socket")
         }
         self.handler = handler
@@ -203,7 +226,17 @@ final class GusttyControlServer: @unchecked Sendable {
             let client = accept(listener, nil, nil)
             guard client >= 0 else { return }
             var uid: uid_t = 0, gid: gid_t = 0
-            guard getpeereid(client, &uid, &gid) == 0, uid == geteuid(), slots.wait(timeout: .now()) == .success else {
+            guard getpeereid(client, &uid, &gid) == 0, uid == geteuid() else {
+                close(client)
+                continue
+            }
+            guard slots.wait(timeout: .now()) == .success else {
+                // No unbounded rejection queue or blocking I/O on the accept
+                // queue. Fresh sockets have space for this small response.
+                if (try? GusttyControlSocket.configure(client)) != nil,
+                   fcntl(client, F_SETFL, O_NONBLOCK) == 0 {
+                    try? GusttyControlSocket.writeFrame(client, data: GusttyControlSocket.busyResponse.encoded())
+                }
                 close(client)
                 continue
             }
@@ -215,9 +248,16 @@ final class GusttyControlServer: @unchecked Sendable {
                     try GusttyControlSocket.configure(client)
                     let data = try GusttyControlSocket.readFrame(client, limit: GusttyControlSocket.requestLimit)
                     let request = try JSONDecoder().decode(GusttyControlRequest.self, from: data)
+                    guard handlers.wait(timeout: .now()) == .success else {
+                        finish(client, response: GusttyControlSocket.busyResponse)
+                        return
+                    }
                     Task {
                         let response = await handler(request)
-                        workers.async { [self] in finish(client, response: response) }
+                        workers.async { [self] in
+                            finish(client, response: response)
+                            handlers.signal()
+                        }
                     }
                 } catch {
                     finish(client, response: .failure("invalid_request", String(describing: error)))

@@ -6,6 +6,97 @@ import Testing
 struct GusttyControlSocketTests {
     private func endpoint() -> String { "/tmp/tsty-\(UUID().uuidString)/control.sock" }
 
+    private actor HandlerGate {
+        var calls: [String] = []
+        private var waiters: [CheckedContinuation<Void, Never>] = []
+        private var opened = false
+        func handle(_ command: String) async -> GusttyControlResponse {
+            calls.append(command)
+            if command == "hold", !opened { await withCheckedContinuation { waiters.append($0) } }
+            return .init(ok: true)
+        }
+        func release() {
+            opened = true
+            waiters.forEach { $0.resume() }
+            waiters.removeAll()
+        }
+    }
+
+    @Test func overloadRetriesOnlyRejectedCommandsWithinTheCallersBudget() async throws {
+        let path = endpoint(), gate = HandlerGate()
+        defer { try? FileManager.default.removeItem(atPath: (path as NSString).deletingLastPathComponent) }
+        let server = try GusttyControlServer(path: path) { await gate.handle($0.command) }
+        defer { server.stop() }
+        let held = (0..<8).map { _ in Task.detached { try GusttyControlSocket.request(.init(command: "hold"), path: path) } }
+        defer { Task { await gate.release() } }
+        for _ in 0..<100 where await gate.calls.count < 8 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(await gate.calls.count == 8)
+        let start = ProcessInfo.processInfo.systemUptime
+        let busy = try await Task.detached {
+            try GusttyControlSocket.request(.init(command: "must-not-run"), path: path, timeoutSeconds: 0.1)
+        }.value
+        #expect(busy.error?.code == GusttyControlSocket.busyCode)
+        #expect(ProcessInfo.processInfo.systemUptime - start < 0.5)
+        #expect(await gate.calls.count == 8)
+        let burst = (0..<16).map { index in Task.detached {
+            try GusttyControlSocket.request(.init(command: "create-\(index)"), path: path, timeoutSeconds: 1)
+        } }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(await gate.calls.count == 8)
+        await gate.release()
+        for task in held + burst { #expect(try await task.value.ok) }
+        let calls = await gate.calls
+        for index in 0..<16 { #expect(calls.filter { $0 == "create-\(index)" }.count == 1) }
+        #expect(!calls.contains("must-not-run"))
+    }
+
+    @Test func timedOutResponsesDoNotReplayPossiblyCompletedMutations() async throws {
+        let path = endpoint(), gate = HandlerGate()
+        defer { try? FileManager.default.removeItem(atPath: (path as NSString).deletingLastPathComponent) }
+        let server = try GusttyControlServer(path: path) { request in
+            let response = await gate.handle(request.command)
+            try? await Task.sleep(for: .milliseconds(150))
+            return response
+        }
+        defer { server.stop() }
+        let failed = await Task.detached {
+            do {
+                _ = try GusttyControlSocket.request(.init(command: "create-once"), path: path, timeoutSeconds: 0.05)
+                return false
+            } catch { return true }
+        }.value
+        #expect(failed)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(await gate.calls == ["create-once"])
+    }
+
+    @Test func slowClientsCannotCreateUnboundedReaders() async throws {
+        let path = endpoint()
+        defer { try? FileManager.default.removeItem(atPath: (path as NSString).deletingLastPathComponent) }
+        let server = try GusttyControlServer(path: path) { _ in .failure("unexpected_dispatch", "Incomplete request") }
+        defer { server.stop() }
+        var clients: [Int32] = []
+        defer { clients.forEach { close($0) } }
+        for _ in 0..<32 {
+            let client = socket(AF_UNIX, SOCK_STREAM, 0)
+            #expect(client >= 0)
+            clients.append(client)
+            try GusttyControlSocket.configure(client)
+            var address = try GusttyControlSocket.address(path)
+            let result = withUnsafePointer(to: &address) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(client, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+            }
+            #expect(result == 0)
+            // Occupy a reader without completing its JSON frame.
+            #expect("{".withCString { send(client, $0, 1, 0) } == 1)
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        let response = try await Task.detached {
+            try GusttyControlSocket.request(.init(command: "list"), path: path, timeoutSeconds: 0.1)
+        }.value
+        #expect(response.error?.code == GusttyControlSocket.busyCode)
+    }
+
     @Test func appStartupPublishesItsEndpointAndConsumesTheListenerOverride() throws {
         let exported = try #require(getenv("GUSTTY_SOCKET"))
         #expect(String(cString: exported) == GusttyControlSocket.appPath)
