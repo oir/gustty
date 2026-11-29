@@ -95,10 +95,16 @@ struct AboutView: View {
 
                     VStack(spacing: 3) {
                         if let build {
-                            Text("Build \(Text(build).monospaced())")
+                            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                                Text("Build")
+                                Text(build).monospaced()
+                            }
                         }
                         if let commit, !commit.isEmpty {
-                            Text("Commit \(Text(commit).monospaced())")
+                            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                                Text("Commit")
+                                Text(commit).monospaced()
+                            }
                         }
                     }
                     .font(.caption)
