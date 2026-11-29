@@ -375,6 +375,10 @@ do not start it. Quitting the app stops it; there is no separate daemon.
 
 Layout and data responses are JSON on stdout with `version: 1`, `ok`,
 command-specific fields, or an `error` object with `code` and `message`.
+Window/tab creation can succeed even if moving or preserving keyboard focus
+fails. Such a response has `ok: false` and `focus_failed`, but still includes
+the created `tabID` and available window, tab and utility-pane details. Inspect
+those IDs instead of repeating the creation command.
 Foreground `utility` commands instead wait for closure and write errors to stderr.
 
 | Exit code | Meaning                      |

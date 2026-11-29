@@ -194,16 +194,23 @@ final class GusttyWindowController: ObservableObject {
                 target = created
             }
         }
+        var focusError: GusttyControlResponse.Failure?
         if command.focusesTarget {
-            guard await focus(target) else { return .failure("focus_failed", "The requested tab could not receive focus") }
+            if !(await focus(target)) {
+                focusError = .init(code: "focus_failed", message: "The requested tab could not receive focus")
+            }
         } else if let preservedFocus, !(await preservedFocus.restore()) {
-            return .failure("focus_failed", "The previous input could not regain focus")
+            focusError = .init(code: "focus_failed", message: "The previous input could not regain focus")
         }
+        // Creation has already happened. Include its identity even if focusing
+        // the new tab or restoring the previous input failed; retrying the
+        // mutation would create another window/tab.
         refresh()
-        if command.focusesTarget { GusttyTerminalRegistry.shared.focusChanges.send() }
+        if command.focusesTarget, focusError == nil { GusttyTerminalRegistry.shared.focusChanges.send() }
         let tab = tabs.first { $0.id == target.gusttyTabID }
         let utilityID = command.utility == nil ? nil : target.gusttyLayout?.focusedID
         let pane = utilityID.flatMap { GusttyPaneRegistry.shared.utilities[$0]?.info }
-        return .init(ok: true, window: windows.first { $0.id == tab?.windowID }, tab: tab, tabID: target.gusttyTabID, pane: pane)
+        return .init(ok: focusError == nil, error: focusError,
+                     window: windows.first { $0.id == tab?.windowID }, tab: tab, tabID: target.gusttyTabID, pane: pane)
     }
 }
