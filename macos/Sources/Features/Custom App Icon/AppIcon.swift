@@ -1,10 +1,10 @@
 import AppKit
 
-/// The bundled Gustty icon, its bundled alternative, or an image supplied by the user.
+/// The system Gustty icon, a bundled alternative, or an image supplied by the user.
 enum AppIcon: Equatable, Codable, Sendable {
     case official
-    /// The woodblock print, chosen with `gustty-app-icon = woodblock`.
-    case woodblock
+    /// The cream screen, chosen with `gustty-app-icon = light`.
+    case light
     /// Save full image data to avoid sandboxing issues
     case custom(_ iconFile: Data)
 
@@ -15,10 +15,11 @@ enum AppIcon: Equatable, Codable, Sendable {
         if config.macosIcon == .custom,
            let data = try? Data(contentsOf: URL(filePath: config.macosCustomIcon, relativeTo: nil)) {
             self = .custom(data)
-        } else if config.gustty.appearance.appIcon == .woodblock {
-            self = .woodblock
         } else {
-            return nil
+            switch config.gustty.appearance.appIcon {
+            case .system: return nil
+            case .light: self = .light
+            }
         }
     }
 #endif
@@ -29,8 +30,8 @@ enum AppIcon: Equatable, Codable, Sendable {
         switch self {
         case .official:
             return nil
-        case .woodblock:
-            return bundle.image(forResource: "GusttyWoodblockImage")
+        case .light:
+            return bundle.image(forResource: "GusttyLightImage")
         case let .custom(file):
             return NSImage(data: file)
         }

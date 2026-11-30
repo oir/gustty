@@ -1,7 +1,7 @@
 # Gustty source icons
 
-The images here use Gustty's flat moon-and-gusts icon. Generate them from the
-[SVG masters](../macos/gustty/branding) on macOS:
+The images here use Gustty's inset terminal and curling wind icon. Generate them
+from the [SVG layers](../macos/gustty/branding/Gustty.icon/Assets) on macOS:
 
 ```sh
 swift macos/gustty/branding/generate.swift

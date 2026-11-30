@@ -97,9 +97,9 @@ For builds made with the build helpers, **Gustty → About Gustty** shows a
 **Commit** hash you can select and copy. A `-dirty` suffix means the checkout had
 uncommitted changes; `unknown` means the build couldn't determine the Git revision.
 
-Gustty's icon is a full moon crossed by three gusts of wind, with three dots in
-the corner where a window keeps its buttons. A woodblock-print version of the
-same scene is bundled as an alternative: set `gustty-app-icon = woodblock`.
+Gustty's icon has three curling gusts inside an inset terminal screen, with
+three window buttons in the corner. Set `gustty-app-icon = light` for the cream
+version.
 The editable artwork is in [macos/gustty/branding](macos/gustty/branding), and
 [Developing Gustty](macos/gustty/HACKING.md) explains how to regenerate the
 images. You can also supply your own image with `macos-icon = custom` and
@@ -147,10 +147,11 @@ only comments if needed. Launching the app alone does not create it.
 **Reload Configuration** (Command-Shift-comma) reloads both layers. Deleting an
 override restores its inherited value. Some settings still require a restart.
 
-Gustty uses its own app icon. The flat default follows the macOS icon style you
-have chosen: Default, Dark, Clear or Tinted. `gustty-app-icon = woodblock`
-switches to the bundled woodblock print, which is a fixed picture and looks the
-same in every style, as does a custom image. To supply an image instead, set
+Gustty's default icon (`gustty-app-icon = system`) follows the macOS icon style
+you have chosen: Default, Dark, Clear or Tinted. The `light` alternative is a
+fixed picture and looks the same in every style, as does a custom image.
+The former value `flat` remains an alias for `system`.
+To supply an image instead, set
 `macos-icon = custom` and `macos-custom-icon = /path/to/your/icon.icns`; the
 default custom path is `~/.config/gustty/Gustty.icns`. A custom image takes
 precedence while its file can be read. It is drawn as it is, so give it the
@@ -170,7 +171,7 @@ Gustty adds these settings:
 | `gustty-agent-density`           | `comfortable` | `comfortable`, `tight`, `compact`                                 |
 | `gustty-agent-show-folder`       | `true`       | `true`, `false`                                                   |
 | `gustty-sidebar-width`           | `180`        | 120–600 points, including fractional values                        |
-| `gustty-app-icon`                | `flat`       | `flat`, `woodblock` for the print version of the same scene        |
+| `gustty-app-icon`                | `system`     | `system`, `light` (cream screen)                                  |
 | `gustty-agent-notify-needs-input` | `persistent` | `temporary`, `persistent`, `off`                                    |
 | `gustty-agent-notify-done`        | `temporary`  | `temporary`, `persistent`, `off`                                    |
 | `gustty-agent-sound-needs-input`  | `default`    | `default`, `tink`, `off`                                           |

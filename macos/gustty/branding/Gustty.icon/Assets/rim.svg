@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="40 40 432 432">
+  <defs>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#546170" />
+      <stop offset="0.15" stop-color="#313d4c" />
+      <stop offset="0.76" stop-color="#111923" />
+      <stop offset="1" stop-color="#3a4552" />
+    </linearGradient>
+  </defs>
+  <path fill-rule="evenodd" d="M139,40H373Q472,40 472,139V373Q472,472 373,472H139Q40,472 40,373V139Q40,40 139,40ZM140,71H372Q442,71 442,141V373Q442,443 372,443H140Q70,443 70,373V141Q70,71 140,71Z" fill="url(#rim)" />
+  <g opacity=".52">
+    <rect x="45" y="45" width="422" height="422" rx="94" fill="none" stroke="#788393" stroke-width="1.4" />
+  </g>
+  <path fill-rule="evenodd" d="M140,60H372Q453,60 453,141V373Q453,454 372,454H140Q59,454 59,373V141Q59,60 140,60ZM140,71H372Q442,71 442,141V373Q442,443 372,443H140Q70,443 70,373V141Q70,71 140,71Z" fill="#080f1b" />
+  <g opacity=".32">
+    <rect x="60" y="61" width="392" height="392" rx="80" fill="none" stroke="#788393" stroke-width="1.3" />
+  </g>
+  <g opacity=".28">
+    <rect x="70" y="71" width="372" height="372" rx="70" fill="none" stroke="#758294" stroke-width="1.3" />
+  </g>
+</svg>

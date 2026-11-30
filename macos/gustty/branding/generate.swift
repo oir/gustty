@@ -1,6 +1,5 @@
 import AppKit
 import Foundation
-import WebKit
 
 // Run from any directory: swift macos/gustty/branding/generate.swift
 let directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
@@ -15,17 +14,38 @@ func loadSVG(_ name: String) -> NSImage {
     return image
 }
 
-// The flat icon has three drawings. The main one has gusts as fine as those in
-// the woodblock print. A bolder one holds at 32 pixels, and one is fitted to
-// the 16-pixel grid.
-let regular = loadSVG("Gustty.svg")
-let bold = loadSVG("Gustty-32.svg")
-let small = loadSVG("Gustty-16.svg")
-
-func source(for pixels: Int) -> NSImage {
-    if pixels <= 16 { return small }
-    return pixels <= 32 ? bold : regular
+// The editable layers are the source of truth. Flatten their SVG geometry for
+// the fallback and inherited platform resources, without duplicating paths by
+// hand. The viewBox leaves the same 100/1024 margin as the native icon export.
+func writeFallbackSVG(document name: String, filename: String) throws {
+    let document = directory.appendingPathComponent(name, isDirectory: true)
+    let json = try JSONSerialization.jsonObject(with: Data(contentsOf: document.appendingPathComponent("icon.json")))
+    guard let properties = json as? [String: Any], let groups = properties["groups"] as? [[String: Any]] else {
+        fatalError("Cannot read icon groups in \(name)")
+    }
+    let side = 432.0 * 1024 / 824
+    let origin = 40.0 - 432 * 100 / 824
+    let svg = try XMLDocument(xmlString: """
+    <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024"
+         viewBox="\(origin) \(origin) \(side) \(side)"></svg>
+    """, options: [])
+    // Icon Composer lists the foreground first; SVG paints it last.
+    for group in groups.reversed() {
+        guard let layers = group["layers"] as? [[String: Any]] else { fatalError("Missing icon layers") }
+        for layer in layers.reversed() {
+            guard let image = layer["image-name"] as? String else { fatalError("Missing icon image") }
+            let source = try XMLDocument(contentsOf: document.appendingPathComponent("Assets/\(image)"), options: [])
+            for child in source.rootElement()?.children ?? [] {
+                if let copy = child.copy() as? XMLNode { svg.rootElement()?.addChild(copy) }
+            }
+        }
+    }
+    try svg.xmlData(options: .nodePrettyPrint).write(to: directory.appendingPathComponent(filename))
 }
+
+try writeFallbackSVG(document: "Gustty.icon", filename: "Gustty.svg")
+try writeFallbackSVG(document: "GusttyLight.icon", filename: "Gustty-light.svg")
+let regular = loadSVG("Gustty.svg")
 
 func renderPNG(_ source: NSImage, pixels: Int) -> Data {
     guard let bitmap = NSBitmapImageRep(
@@ -51,7 +71,7 @@ var rendered: [Int: Data] = [:]
 
 func renderPNG(pixels: Int) -> Data {
     if let data = rendered[pixels] { return data }
-    let data = renderPNG(source(for: pixels), pixels: pixels)
+    let data = renderPNG(regular, pixels: pixels)
     rendered[pixels] = data
     return data
 }
@@ -80,55 +100,6 @@ func makeWindowsIcon(_ images: [(pixels: Int, png: Data)]) -> Data {
     }
     for image in images { data.append(image.png) }
     return data
-}
-
-final class PageLoad: NSObject, WKNavigationDelegate {
-    var finished = false
-
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        finished = true
-    }
-
-    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        fatalError("Cannot load the woodblock master: \(error)")
-    }
-}
-
-// AppKit does not draw SVG filter effects, which give the woodblock print its
-// paper texture. WebKit does, so that one image is drawn in a web view that is
-// never shown. The view is sized to produce 1024 pixels on any display.
-func renderWithWebKit(_ file: URL, pixels: Int) -> Data {
-    guard let svg = try? String(contentsOf: file, encoding: .utf8) else {
-        fatalError("Cannot read \(file.lastPathComponent)")
-    }
-    NSApplication.shared.setActivationPolicy(.prohibited)
-    let side = CGFloat(pixels) / (NSScreen.main?.backingScaleFactor ?? 2)
-    let frame = NSRect(x: 0, y: 0, width: side, height: side)
-    let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
-    let configuration = WKWebViewConfiguration()
-    configuration.websiteDataStore = .nonPersistent()
-    let web = WKWebView(frame: frame, configuration: configuration)
-    web.setValue(false, forKey: "drawsBackground")
-    window.contentView = web
-    let load = PageLoad()
-    web.navigationDelegate = load
-    let style = "html,body{margin:0;height:100%;background:transparent}svg{display:block;width:100vw;height:100vh}"
-    web.loadHTMLString("<!doctype html><meta charset=\"utf-8\"><style>\(style)</style>\(svg)", baseURL: nil)
-
-    let deadline = Date(timeIntervalSinceNow: 60)
-    func wait(until done: () -> Bool) {
-        while !done(), Date() < deadline {
-            RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.05))
-        }
-    }
-    wait { load.finished }
-    // Give the filters a moment to finish painting.
-    RunLoop.main.run(until: Date(timeIntervalSinceNow: 1))
-    var snapshot: NSImage?
-    web.takeSnapshot(with: nil) { image, _ in snapshot = image }
-    wait { snapshot != nil }
-    guard let snapshot else { fatalError("Cannot draw \(file.lastPathComponent)") }
-    return renderPNG(snapshot, pixels: pixels)
 }
 
 func writeJSON(_ object: [String: Any], to url: URL) throws {
@@ -161,41 +132,26 @@ func iconTool() throws -> String {
     return tool
 }
 
-// The woodblock print is only ever a picture that the app sets on its Dock
-// tile, so the picture has to carry the icon shape itself. Icon Composer's
-// tool gives the artwork the same shape and edge as a system-drawn icon. The
-// result goes on the standard grid, where the tile is 824 of 1024 pixels, so
-// it sits at the same size as its neighbors in the Dock.
-func renderWoodblockIcon(_ sourceURL: URL) throws -> Data {
+// Alternative icons are fixed pictures on the Dock tile. Icon Composer gives
+// them the native shape and edge. Put the exported tile on the standard grid
+// (824 of 1024 pixels), so it matches its neighbors in the Dock.
+func renderIconDocument(_ document: URL) throws -> Data {
     let work = FileManager.default.temporaryDirectory
-        .appendingPathComponent("gustty-woodblock-\(UUID().uuidString)", isDirectory: true)
-    let document = work.appendingPathComponent("Print.icon", isDirectory: true)
-    try FileManager.default.createDirectory(at: document.appendingPathComponent("Assets"),
-                                            withIntermediateDirectories: true)
+        .appendingPathComponent("gustty-icon-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: work) }
-    try renderWithWebKit(sourceURL, pixels: 1024).write(to: document.appendingPathComponent("Assets/print.png"))
-    let group: [String: Any] = [
-        "layers": [["glass": false, "image-name": "print.png", "name": "Print"] as [String: Any]],
-        "shadow": ["kind": "neutral", "opacity": 0.5] as [String: Any],
-        "translucency": ["enabled": false, "value": 0.5] as [String: Any],
-    ]
-    try writeJSON([
-        "fill": ["solid": "srgb:0.05098,0.10980,0.22745,1.00000"],
-        "groups": [group],
-        "supported-platforms": ["circles": ["watchOS"], "squares": "shared"] as [String: Any],
-    ], to: document.appendingPathComponent("icon.json"))
     let tile = work.appendingPathComponent("tile.png")
     _ = try run(iconTool(), [document.path, "--export-image", "--output-file", tile.path,
                              "--platform", "macOS", "--rendition", "Default",
                              "--width", "824", "--height", "824", "--scale", "1"])
-    guard let shaped = NSImage(contentsOf: tile) else { fatalError("Cannot read the shaped woodblock print") }
+    guard let shaped = NSImage(contentsOf: tile) else { fatalError("Cannot read the shaped icon") }
 
     guard let bitmap = NSBitmapImageRep(
         bitmapDataPlanes: nil, pixelsWide: 1024, pixelsHigh: 1024,
         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
     ), let context = NSGraphicsContext(bitmapImageRep: bitmap) else {
-        fatalError("Cannot create the woodblock icon")
+        fatalError("Cannot create the icon bitmap")
     }
     NSGraphicsContext.saveGraphicsState()
     NSGraphicsContext.current = context
@@ -208,24 +164,24 @@ func renderWoodblockIcon(_ sourceURL: URL) throws -> Data {
     shaped.draw(in: NSRect(x: 100, y: 100, width: 824, height: 824), from: .zero, operation: .sourceOver, fraction: 1)
     NSGraphicsContext.restoreGraphicsState()
     guard let data = bitmap.representation(using: .png, properties: [:]) else {
-        fatalError("Cannot encode the woodblock icon")
+        fatalError("Cannot encode the icon")
     }
     return data
 }
 
 // macOS draws the app icon from the layered Gustty.icon document, which Xcode
-// compiles into the app. The flat SVG stays as a fallback image inside the app.
+// compiles into the app. The flattened SVG stays as a fallback inside the app.
 let fallback = assets.appendingPathComponent("GusttyImage.imageset/Gustty.svg")
 try Data(contentsOf: directory.appendingPathComponent("Gustty.svg")).write(to: fallback)
 
-// The alternative icon, chosen with `gustty-app-icon = woodblock`.
-let woodblock = assets.appendingPathComponent("GusttyWoodblockImage.imageset", isDirectory: true)
-try FileManager.default.createDirectory(at: woodblock, withIntermediateDirectories: true)
-try renderWoodblockIcon(directory.appendingPathComponent("Gustty-woodblock.svg"))
-    .write(to: woodblock.appendingPathComponent("Gustty-woodblock.png"))
-try writeJSON(["images": [["filename": "Gustty-woodblock.png", "idiom": "universal"]],
+// The cream alternative, chosen with `gustty-app-icon = light`.
+let light = assets.appendingPathComponent("GusttyLightImage.imageset", isDirectory: true)
+try FileManager.default.createDirectory(at: light, withIntermediateDirectories: true)
+try renderIconDocument(directory.appendingPathComponent("GusttyLight.icon"))
+    .write(to: light.appendingPathComponent("Gustty-light.png"))
+try writeJSON(["images": [["filename": "Gustty-light.png", "idiom": "universal"]],
                "info": ["author": "xcode", "version": 1]],
-              to: woodblock.appendingPathComponent("Contents.json"))
+              to: light.appendingPathComponent("Contents.json"))
 
 // Keep inherited resource paths working without retaining Ghostty's artwork.
 let linuxIcons = repository.appendingPathComponent("images/gnome", isDirectory: true)

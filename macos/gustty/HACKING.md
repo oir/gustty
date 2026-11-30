@@ -92,22 +92,26 @@ Every configuration selects the layered `Gustty.icon` document, which Xcode
 compiles into the asset catalog and from which it also generates `Gustty.icns`
 for earlier macOS versions. macOS draws that icon itself, in the user's icon
 style, so the app leaves its Dock tile alone unless another icon is chosen.
-The [branding](branding) folder keeps the icon document, editable SVG masters
-and a generator for the fallback image, the bundled woodblock alternative and
-the inherited platforms' images. After changing any of the artwork, run
-`swift macos/gustty/branding/generate.swift`; its comments explain why the
-woodblock print needs WebKit and Icon Composer's command-line tool.
-The Dark appearance in `Gustty.icon` is set by hand, with a deeper tile and the
-moon kept cream. Left to itself, macOS turns the moon indigo on black. The
-glass highlight is switched off for the moon and the dots, because it traces
-every gust with a bright line that looks jagged at small sizes.
-`Gustty.svg`, `Gustty-32.svg` and `Gustty-16.svg` are single pictures of the
-same icon, for 48 pixels and larger, for 24 and 32 pixels, and for 16 pixels.
-Keep them in step with the layers, and keep the 16-pixel one on its grid of 16
-units per pixel. The app and Dock plugin do
-not bundle Ghostty's original, alternate or color-customization artwork.
-`gustty-app-icon = woodblock` selects the alternative, which lives only in the
-app's asset catalog. The Dock plugin reads its containing app's preferences,
+The [branding](branding) folder keeps the editable SVG layers in `Gustty.icon`
+and its cream counterpart, `GusttyLight.icon`. Each has separate wind, dots,
+screen and rim layers. Icon Composer lists foreground layers first. The paths
+use a shared coordinate system so Apple's SVG renderer preserves their clipping.
+Specular highlights are off to keep bright outlines from aliasing around the
+curves. The system document also supplies glass and translucency settings for
+the monochrome appearances used by Clear and Tinted.
+
+After editing the layers, run `swift macos/gustty/branding/generate.swift`.
+It flattens them into `Gustty.svg` and `Gustty-light.svg`, regenerates the app's
+fallback and alternative images, and updates the inherited platforms' images.
+The light option is rendered with Icon Composer on the standard 824-of-1024
+pixel grid. Icon Composer's command-line tool is needed only when regenerating
+artwork; builds use the checked-in assets.
+
+`gustty-app-icon = system` leaves the bundle icon under macOS's control; `flat`
+is accepted as an alias. `light` selects the cream image from the
+app's asset catalog. The app and Dock plugin do not bundle Ghostty's original,
+alternate or color-customization artwork.
+The Dock plugin reads its containing app's preferences,
 including isolated test identities, loads that image from the containing app,
 and otherwise resets to the Gustty bundle icon. Saved built-in Ghostty styles
 are discarded. User-supplied images still work through `macos-icon = custom` and

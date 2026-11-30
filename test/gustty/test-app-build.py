@@ -46,7 +46,8 @@ def run_logged(command, log, *, env=None):
 
 def check_artwork(app, logs):
     forbidden = {"Ghostty", "AppIconImage", "BlueprintImage", "ChalkboardImage", "GlassImage",
-                 "HolographicImage", "MicrochipImage", "PaperImage", "RetroImage", "XrayImage"}
+                 "HolographicImage", "MicrochipImage", "PaperImage", "RetroImage", "XrayImage",
+                 "GusttyWoodblockImage"}
     require(not list(app.rglob("Ghostty.icns")) and not list(app.rglob("Ghostty.icon")),
             "App still bundles the inherited Ghostty icon")
     catalogs = sorted(app.rglob("Assets.car"))
@@ -55,11 +56,12 @@ def check_artwork(app, logs):
         entries = json.loads(run_logged(["/usr/bin/assetutil", "--info", str(catalog)],
                                         logs / f"artwork-{index}.json"))
         names = {entry.get("Name", "") for entry in entries}
-        inherited = {name for name in names if name in forbidden or name.startswith("CustomIcon")}
-        require(not inherited, f"Inherited Ghostty artwork in {catalog}: {sorted(inherited)}")
+        obsolete = {name for name in names if name in forbidden or name.startswith("CustomIcon")}
+        require(not obsolete, f"Obsolete artwork in {catalog}: {sorted(obsolete)}")
         if catalog == app / "Contents/Resources/Assets.car":
-            require({"Gustty", "GusttyImage"} <= names, "Missing Gustty icon or fallback artwork")
-    print("Verified app and nested asset catalogs contain no inherited Ghostty artwork.", flush=True)
+            require({"Gustty", "GusttyImage", "GusttyLightImage"} <= names,
+                    "Missing Gustty icon, fallback, or alternative artwork")
+    print("Verified app and nested asset catalogs contain no obsolete artwork.", flush=True)
 
 
 def check(configuration, logs):
