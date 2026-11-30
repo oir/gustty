@@ -102,6 +102,7 @@ enum GusttyControlCommand {
         enum Launch {
             case fixture
             case provider(GusttyAgentResume.Provider, process: Int32, resume: GusttyAgentResume.Context?)
+            case custom(GusttyCustomAgent.Launch, process: Int32, resumeToken: UUID?)
         }
         struct Registration {
             let terminalID: UUID
@@ -110,6 +111,7 @@ enum GusttyControlCommand {
         }
         case list, register(Registration), inspect(UUID), focus(UUID), remove(UUID)
         case report(UUID, GusttyAgentStatus)
+        case customReport(UUID, token: UUID, GusttyCustomAgent.Report)
         case codexEvent(UUID, GusttyCodexEvent), claudeEvent(UUID, GusttyClaudeEvent)
         case claimResume(terminal: UUID, token: UUID, process: Int32)
     }

@@ -1927,6 +1927,7 @@ extension Ghostty {
             case title
             case isUserSetTitle
             case agentResume
+            case customAgentResume
             case nativeExtension
         }
 
@@ -1949,6 +1950,10 @@ extension Ghostty {
                let session = try? container.decode(GusttyAgentResume.self, forKey: .agentResume), session.isValid {
                 config.gusttyResumeToken = GusttyAgentStore.shared.prepareResume(session, terminalID: uuid)
                 if config.gusttyResumeToken != nil { config.workingDirectory = session.context.workingDirectory }
+            } else if GusttyWindowController.isEnabled, let uuid,
+                      let session = try? container.decode(GusttyCustomAgentResume.self, forKey: .customAgentResume), session.isValid {
+                config.gusttyResumeToken = GusttyAgentStore.shared.prepareCustomResume(session, terminalID: uuid)
+                if config.gusttyResumeToken != nil { config.workingDirectory = session.command.cwd }
             }
 
             self.init(app, baseConfig: config, uuid: uuid)
@@ -1980,6 +1985,7 @@ extension Ghostty {
             try container.encode(titleFromTerminal != nil, forKey: .isUserSetTitle)
             if GusttyWindowController.isEnabled {
                 try container.encodeIfPresent(GusttyAgentStore.shared.resumeSession(for: id), forKey: .agentResume)
+                try container.encodeIfPresent(GusttyAgentStore.shared.customResumeSession(for: id), forKey: .customAgentResume)
                 let snapshot = (gusttyForegroundUtility?.pane as? GusttyNativeExtensionPane)?.restorationState
                     ?? gusttyPendingExtensionRestoration
                 try container.encodeIfPresent(snapshot, forKey: .nativeExtension)

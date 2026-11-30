@@ -232,9 +232,9 @@ struct GusttyAgentsView: View {
 
     private func color(_ status: GusttyAgentStatus) -> Color {
         switch status {
-        case .unknown: return colors.secondary
+        case .unknown, .idle: return colors.secondary
         case .working: return colors.status.working
-        case .blocked: return colors.status.needsInput
+        case .blocked, .error: return colors.status.needsInput
         case .done: return colors.status.done
         }
     }
@@ -256,6 +256,8 @@ struct GusttyAgentsView: View {
         case .working: return "arrow.triangle.2.circlepath"
         case .blocked: return "exclamationmark.circle.fill"
         case .done: return "checkmark.circle"
+        case .idle: return "circle"
+        case .error: return "xmark.circle.fill"
         case .unknown:
             switch agent.statusDetail {
             case "Interrupted": return "pause.circle"

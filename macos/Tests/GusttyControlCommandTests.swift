@@ -57,6 +57,13 @@ struct GusttyControlCommandTests {
                   allowed: ["agentID", "claudeEvent"], required: ["agentID", "claudeEvent"]),
             .init(.init(command: "agents.claim-resume", terminalID: id, processID: 42, resumeToken: other), "agent",
                   allowed: ["terminalID", "processID", "resumeToken"], required: ["terminalID", "processID", "resumeToken"]),
+            .init(.init(command: "agents.register-custom", terminalID: id, name: "Harness", processID: 42,
+                        customLaunch: .init(app: "harness", executable: "/opt/harness")), "agent",
+                  allowed: ["terminalID", "name", "processID", "customLaunch", "resumeToken"],
+                  required: ["terminalID", "name", "processID", "customLaunch"]),
+            .init(.init(command: "agents.custom-report", agentID: id,
+                        customReport: .init(sequence: 1, state: .working), agentToken: other), "agent",
+                  allowed: ["agentID", "customReport", "agentToken"], required: ["agentID", "customReport", "agentToken"]),
             .init(.init(command: "agenda.inspect", paneID: id), "agenda", allowed: ["paneID"], required: ["paneID"]),
             .init(.init(command: "agenda.date", paneID: id, date: "2026-01-01"), "agenda",
                   allowed: ["paneID", "date"], required: ["paneID", "date"]),
@@ -158,7 +165,7 @@ struct GusttyControlCommandTests {
             #expect(gusttyValidationFailure(request)?.error?.code == "invalid_request")
         }
         #expect(gusttyValidationFailure(.init(command: "agents.report", agentID: Self.id))?.error?.code == "invalid_status")
-        #expect(gusttyValidationFailure(.init(command: "agents.report", agentID: Self.id, status: "idle"))?.error?.code == "invalid_status")
+        #expect(gusttyValidationFailure(.init(command: "agents.report", agentID: Self.id, status: "invented"))?.error?.code == "invalid_status")
         for name in ["", "\n", "bad\u{0}name", String(repeating: "a", count: 81)] {
             #expect(gusttyValidationFailure(.init(command: "agents.add-fixture", terminalID: Self.id, name: name))?.error?.code == "invalid_name")
         }
@@ -212,6 +219,8 @@ struct GusttyControlCommandTests {
          "taskID": id.uuidString, "resumeToken": id.uuidString, "targetPaneID": other.uuidString, "amount": 10, "utilityToken": other.uuidString,
          "utilityBundlePath": "/tmp/Example.gustty", "utilityCommand": #"{"action":"list"}"#,
          "shellObservedAt": 100,
+         "customLaunch": ["app": "harness", "executable": "/opt/harness"],
+         "customReport": ["version": 1, "sequence": 1, "state": "working"], "agentToken": other.uuidString,
          "shellContext": ["shell": "zsh", "searchPath": "/tmp", "codex": "active", "claude": "active",
                           "codexDisabled": false, "claudeDisabled": false],
          "resumeContext": ["provider": "codex", "workingDirectory": "/tmp", "options": [], "canRelaunchWithoutSession": false]]

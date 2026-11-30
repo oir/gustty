@@ -1,7 +1,7 @@
 import Foundation
 
 /// A reference to provider-owned history or an unused launch, never a saved prompt.
-struct GusttyAgentResume: Codable, Equatable, Sendable {
+struct GusttyAgentResume: Codable, Equatable, Sendable, GusttyResumable {
     enum Provider: String, Codable, Sendable { case codex, claude }
 
     struct Context: Codable, Equatable, Sendable {
@@ -152,8 +152,8 @@ struct GusttyAgentResume: Codable, Equatable, Sendable {
     var restoredState: (status: GusttyAgentStatus, detail: String?) {
         switch lastStatus {
         case .done: return (.done, nil)
-        case .working, .blocked: return (.unknown, "Interrupted")
-        case .unknown, nil: return (.unknown, "Restored")
+        case .working, .blocked, .error: return (.unknown, "Interrupted")
+        case .unknown, .idle, nil: return (.unknown, "Restored")
         }
     }
 
@@ -171,25 +171,38 @@ struct GusttyAgentResume: Codable, Equatable, Sendable {
     }
 }
 
+protocol GusttyResumable {
+    var isValid: Bool { get }
+    var identity: String { get }
+}
+
+typealias GusttyAgentResumeQueue = GusttyResumeQueue<GusttyAgentResume>
+
 /// One-shot startup requests. A second pane referencing the same conversation
 /// must not open a second agent against that history.
-struct GusttyAgentResumeQueue {
-    struct Entry { let terminalID: UUID; let session: GusttyAgentResume }
+struct GusttyResumeQueue<Session: GusttyResumable> {
+    struct Entry { let terminalID: UUID; let session: Session }
     private var entries: [UUID: Entry] = [:]
     private var claimed: [UUID: Int32] = [:]
 
-    mutating func enqueue(_ session: GusttyAgentResume, terminalID: UUID) -> UUID? {
-        guard session.isValid, !entries.values.contains(where: { $0.session.identity == session.identity }) else { return nil }
+    mutating func enqueue(_ session: Session, terminalID: UUID) -> UUID? {
+        guard session.isValid, !entries.values.contains(where: {
+            $0.terminalID == terminalID || $0.session.identity == session.identity
+        }) else { return nil }
         let token = UUID()
         entries[token] = .init(terminalID: terminalID, session: session)
         return token
     }
 
-    func session(for terminalID: UUID) -> GusttyAgentResume? {
+    func session(for terminalID: UUID) -> Session? {
         entries.values.first { $0.terminalID == terminalID }?.session
     }
 
-    mutating func claim(_ token: UUID, terminalID: UUID, processID: Int32) -> GusttyAgentResume? {
+    func contains(identity: String, excluding terminalID: UUID) -> Bool {
+        entries.values.contains { $0.terminalID != terminalID && $0.session.identity == identity }
+    }
+
+    mutating func claim(_ token: UUID, terminalID: UUID, processID: Int32) -> Session? {
         guard let entry = entries[token], entry.terminalID == terminalID,
               claimed[token] == nil || claimed[token] == processID else { return nil }
         // A socket response can be lost during startup. The same launcher may

@@ -15,6 +15,14 @@ upstream revision. Keep provider interpretation and Gustty behavior in Swift.
 The hook-free investigation found status and restoration gaps; migration and the
 proposed OSC 7501 bridge are deferred. Current provider hooks remain supported.
 
+[Custom harnesses](CUSTOM-AGENTS.md) use a versioned local reporting interface.
+`GusttyCustomAgent` defines status and resume data independently of the CLI/socket
+transport. `agents run` replaces its launcher with the harness, and the store
+watches that PID. Reports are scoped to a launch token and sequence; saved
+commands share the existing single-use restoration queue and shell startup path.
+The intended replacement is OSC 7501/7577 once upstream exposes the necessary
+application support and equivalent behavior. No libghostty bridge is added here.
+
 Other UI, agent tracking, utility and CLI features use the existing interfaces.
 Swift wrappers under `macos/Sources/Ghostty/` are application code; Codex wrappers
 under `src/shell-integration/` are shipped shell resources. The full boundary is in

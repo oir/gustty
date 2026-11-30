@@ -29,6 +29,7 @@ final class GusttyAgentStore: ObservableObject {
     private var runs: [UUID: AgentRun] = [:]
     private var sessionTitles: [UUID: String] = [:]
     private var resumeQueue = GusttyAgentResumeQueue()
+    private var customResumeQueue = GusttyResumeQueue<GusttyCustomAgentResume>()
     private var agentNavigationInProgress = false
     // Presentation history only: agents itself stays in registration order.
     private var groupArrivalOrder: [UUID] = []
@@ -53,11 +54,23 @@ final class GusttyAgentStore: ObservableObject {
         var sessionDiscovery: Task<Void, Never>?
         var lastHookReceivedAt: TimeInterval?
         var lastHookEvent: String?
+        var customLaunch: GusttyCustomAgent.Launch?
+        var customResume: GusttyCustomAgentResume?
+        var agentToken: UUID?
 
         init(processID: Int32, source: String, resuming session: GusttyAgentResume?) {
             self.processID = processID
             state = source == "claude" ? GusttyClaudeState(resuming: session) : GusttyCodexState(resuming: session)
             lastStatus = session?.lastStatus
+            monitor = DispatchSource.makeProcessSource(identifier: processID, eventMask: .exit, queue: .main)
+        }
+
+        init(processID: Int32, custom launch: GusttyCustomAgent.Launch, resuming session: GusttyCustomAgentResume?) {
+            self.processID = processID
+            customLaunch = launch
+            customResume = session
+            agentToken = UUID()
+            state = GusttyCustomAgentState(restored: session != nil)
             monitor = DispatchSource.makeProcessSource(identifier: processID, eventMask: .exit, queue: .main)
         }
 
@@ -335,6 +348,7 @@ final class GusttyAgentStore: ObservableObject {
         case .register(let registration): return register(registration)
         case .inspect(let id): return inspect(id)
         case .report(let id, let status): return report(id, status: status)
+        case .customReport(let id, let token, let report): return reportCustom(id, token: token, report: report)
         case .remove(let id): return remove(id)
         case .focus(let id): return await focus(id)
         case .codexEvent(let id, let event): return reportCodex(id, event: event)
@@ -350,6 +364,7 @@ final class GusttyAgentStore: ObservableObject {
         switch registration.launch {
         case .fixture: source = "fixture"
         case .provider(let provider, _, _): source = provider.rawValue
+        case .custom: source = "custom"
         }
         guard let terminal = terminals.info(for: terminalID) else {
             return .failure("terminal_not_found", "No live terminal with that ID")
@@ -374,8 +389,20 @@ final class GusttyAgentStore: ObservableObject {
             run?.resumeSessionID = resuming?.sessionID
             run?.unstartedLaunchID = resuming?.launchID
                 ?? (resuming == nil && context?.canRelaunchWithoutSession == true ? UUID() : nil)
-            resumeQueue.remove(terminalID: terminalID)
+        } else if case .custom(let launch, let pid, let token) = registration.launch {
+            guard kill(pid, 0) == 0 else { return .failure("process_not_found", "Agent launcher process is not running") }
+            var resuming: GusttyCustomAgentResume?
+            if let token {
+                guard let pending = customResumeQueue.claim(token, terminalID: terminalID, processID: pid),
+                      pending.launch == launch, pending.name == name else {
+                    return .failure("resume_not_found", "No matching custom harness session for this launcher")
+                }
+                resuming = pending
+            }
+            run = AgentRun(processID: pid, custom: launch, resuming: resuming)
         } else { run = nil }
+        resumeQueue.remove(terminalID: terminalID)
+        customResumeQueue.remove(terminalID: terminalID)
         let agent = GusttyAgentInfo(id: UUID(), terminalID: terminalID, tabID: terminal.tabID,
                                     windowID: windowID, name: name, source: source,
                                     status: run?.state.status ?? .unknown, statusDetail: run?.state.detail)
@@ -389,7 +416,9 @@ final class GusttyAgentStore: ObservableObject {
             run.monitor.resume()
             // Registration may be the only report before quit. Save the
             // unused launch even when Codex hasn't delivered a startup hook.
-            if resumeSession(for: terminalID) != nil { terminals.invalidateRestoration(terminalID) }
+            if resumeSession(for: terminalID) != nil || customResumeSession(for: terminalID) != nil {
+                terminals.invalidateRestoration(terminalID)
+            }
             discoverCodexSession(agent.id, run: run)
             if expiry == nil {
                 expiry = Timer.publish(every: 5, on: .main, in: .common).autoconnect().sink { [weak self] _ in
@@ -397,7 +426,33 @@ final class GusttyAgentStore: ObservableObject {
                 }
             }
         }
-        return .init(ok: true, agent: agent)
+        return .init(ok: true, agent: agent, agentToken: run?.agentToken)
+    }
+
+    private func reportCustom(_ id: UUID, token: UUID, report: GusttyCustomAgent.Report) -> GusttyControlResponse {
+        guard let index = agents.firstIndex(where: { $0.id == id }), let run = runs[id],
+              let launch = run.customLaunch, var state = run.state as? GusttyCustomAgentState else { return agentNotFound }
+        guard run.agentToken == token else { return .failure("invalid_agent_token", "Report belongs to a different harness launch") }
+        guard kill(run.processID, 0) == 0 else { return .failure("process_not_found", "Harness process has exited") }
+        if let resume = report.resume, !resume.isValid(for: launch) {
+            return .failure("invalid_resume", "Resume must use the launched executable, an argument list, and an absolute working directory")
+        }
+        let agent = agents[index]
+        let saved = report.resume?.command.map { GusttyCustomAgentResume(launch: launch, name: agent.name, command: $0) }
+        if let saved, customSessionExists(saved.identity, excluding: agent.terminalID) {
+            return .failure("duplicate_resume", "Another pane already owns this custom harness session")
+        }
+        guard state.apply(report) else { return .failure("stale_report", "Report sequence must increase for this launch") }
+        run.state = state
+        if report.state != nil {
+            run.lastHookReceivedAt = now()
+            update(id, from: state)
+        }
+        if report.resume != nil {
+            run.customResume = saved
+            terminals.invalidateRestoration(agent.terminalID)
+        }
+        return .init(ok: true, agent: agents[index])
     }
 
     private func inspect(_ id: UUID) -> GusttyControlResponse {
@@ -586,14 +641,35 @@ final class GusttyAgentStore: ObservableObject {
         return resumeQueue.enqueue(session, terminalID: terminalID)
     }
 
+    func customResumeSession(for terminalID: UUID) -> GusttyCustomAgentResume? {
+        if let agent = agents.first(where: { $0.terminalID == terminalID }), let run = runs[agent.id] {
+            return kill(run.processID, 0) == 0 ? run.customResume : nil
+        }
+        return customResumeQueue.session(for: terminalID)
+    }
+
+    private func customSessionExists(_ identity: String, excluding terminalID: UUID) -> Bool {
+        agents.contains { $0.terminalID != terminalID && customResumeSession(for: $0.terminalID)?.identity == identity }
+            || customResumeQueue.contains(identity: identity, excluding: terminalID)
+    }
+
+    func prepareCustomResume(_ session: GusttyCustomAgentResume, terminalID: UUID) -> UUID? {
+        guard !agents.contains(where: { customResumeSession(for: $0.terminalID)?.identity == session.identity }) else { return nil }
+        return customResumeQueue.enqueue(session, terminalID: terminalID)
+    }
+
     private func claimResume(terminalID: UUID, token: UUID, processID pid: Int32) -> GusttyControlResponse {
         // Shell startup can race the window controller's registration.
         guard terminals.info(for: terminalID)?.windowID != nil else { return .failure("terminal_not_ready", "The restored pane is not ready") }
         guard kill(pid, 0) == 0 else { return .failure("process_not_found", "Resume launcher is not running") }
-        guard let session = resumeQueue.claim(token, terminalID: terminalID, processID: pid) else {
-            return .failure("resume_not_found", "No pending session for this pane")
+        if let session = resumeQueue.claim(token, terminalID: terminalID, processID: pid) {
+            terminals.invalidateRestoration(terminalID)
+            return .init(ok: true, resume: session)
         }
-        terminals.invalidateRestoration(terminalID)
-        return .init(ok: true, resume: session)
+        if let session = customResumeQueue.claim(token, terminalID: terminalID, processID: pid) {
+            terminals.invalidateRestoration(terminalID)
+            return .init(ok: true, customResume: session)
+        }
+        return .failure("resume_not_found", "No pending session for this pane")
     }
 }

@@ -105,6 +105,77 @@ struct GusttyAgentStoreTests {
         #expect(first.focusCount == 0 && sibling.focusCount == 0 && other.focusCount == 0)
     }
 
+    @Test func customHarnessReportsAndRestorationStayWithTheirLaunch() async throws {
+        let registry = GusttyTerminalRegistry(), terminal = Terminal(), other = Terminal()
+        registry.register(terminal)
+        registry.register(other)
+        let store = GusttyAgentStore(terminals: registry)
+        let launch = GusttyCustomAgent.Launch(app: "my-harness", executable: "/opt/harness")
+        let registration = await store.execute(.init(command: "agents.register-custom", terminalID: terminal.id,
+            name: "My Harness", processID: getpid(), customLaunch: launch))
+        let agent = try #require(registration.agent), token = try #require(registration.agentToken)
+        #expect(agent.source == "custom" && agent.sourceLabel == "My Harness")
+        #expect(store.customResumeSession(for: terminal.id) == nil)
+        #expect(await store.execute(.init(command: "agents.inspect", agentID: agent.id)).agentToken == nil)
+        #expect(!(await store.execute(.init(command: "agents.report", agentID: agent.id, status: "done"))).ok)
+        let resume = GusttyCustomAgent.ResumeUpdate(argv: [launch.executable, "resume", "exact-session"], cwd: "/tmp")
+        func report(_ value: GusttyCustomAgent.Report, credential: UUID? = nil) async -> GusttyControlResponse {
+            await store.execute(.init(command: "agents.custom-report", agentID: agent.id,
+                customReport: value, agentToken: credential ?? token))
+        }
+        #expect(!(await report(.init(sequence: 1, state: .done), credential: UUID())).ok)
+        #expect(await report(.init(sequence: 1, state: .blocked, kind: .question, resume: resume)).ok)
+        #expect(store.agents.first?.status == .blocked && store.agents.first?.needsAttention == true)
+        #expect(!(await report(.init(sequence: 1, state: .done))).ok)
+        #expect(!(await report(.init(sequence: 2, state: .working,
+            resume: .init(argv: ["/bin/sh"], cwd: "/tmp")))).ok)
+        #expect(store.agents.first?.status == .blocked, "Reject the whole malformed report")
+        #expect(await report(.init(sequence: 2, state: .done)).ok)
+        let saved = try #require(store.customResumeSession(for: terminal.id))
+        #expect(saved.command == resume.command && terminal.invalidations > 0)
+        #expect(store.prepareCustomResume(saved, terminalID: other.id) == nil)
+        #expect(await report(.init(sequence: 3, resume: .init(clear: true))).ok)
+        #expect(store.customResumeSession(for: terminal.id) == nil)
+        #expect(store.agents.first?.status == .done)
+        #expect(await report(.init(sequence: 4, resume: resume)).ok)
+        _ = await store.execute(.init(command: "agents.remove", agentID: agent.id))
+        #expect(store.customResumeSession(for: terminal.id) == nil)
+        let restoreToken = try #require(store.prepareCustomResume(saved, terminalID: terminal.id))
+        let claim = await store.execute(.init(command: "agents.claim-resume", terminalID: terminal.id,
+            processID: getpid(), resumeToken: restoreToken))
+        #expect(claim.customResume == saved && claim.resume == nil)
+        let restored = await store.execute(.init(command: "agents.register-custom", terminalID: terminal.id,
+            name: saved.name, processID: getpid(), resumeToken: restoreToken, customLaunch: launch))
+        #expect(restored.ok && restored.agentToken != token && restored.agent?.statusDetail == "Restored")
+        #expect(store.customResumeSession(for: terminal.id) == saved)
+        #expect(store.resumeSession(for: terminal.id) == nil)
+        #expect(!(await report(.init(sequence: 5, state: .done))).ok, "Old launch cannot report into the restored run")
+    }
+
+    @Test func customHarnessExitRemovesItsRowAndResumeCommand() async throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        process.arguments = ["30"]
+        try process.run()
+        defer { if process.isRunning { process.terminate() } }
+        let registry = GusttyTerminalRegistry(), terminal = Terminal()
+        registry.register(terminal)
+        let store = GusttyAgentStore(terminals: registry)
+        let launch = GusttyCustomAgent.Launch(app: "fixture", executable: "/bin/sleep")
+        let registered = await store.execute(.init(command: "agents.register-custom", terminalID: terminal.id,
+            name: "Fixture", processID: process.processIdentifier, customLaunch: launch))
+        let agent = try #require(registered.agent), token = try #require(registered.agentToken)
+        #expect(await store.execute(.init(command: "agents.custom-report", agentID: agent.id,
+            customReport: .init(sequence: 1, state: .working, resume: .init(argv: ["/bin/sleep", "30"], cwd: "/tmp")),
+            agentToken: token)).ok)
+        #expect(store.customResumeSession(for: terminal.id) != nil)
+        process.terminate()
+        for _ in 0..<100 where !store.agents.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(store.agents.isEmpty && store.customResumeSession(for: terminal.id) == nil)
+        #expect(!(await store.execute(.init(command: "agents.custom-report", agentID: agent.id,
+            customReport: .init(sequence: 2, state: .done), agentToken: token))).ok)
+    }
+
     @Test func onlyCurrentProviderSessionsAreRestorable() async throws {
         for provider in [GusttyAgentResume.Provider.codex, .claude] {
             let registry = GusttyTerminalRegistry(), terminal = Terminal()
@@ -836,7 +907,7 @@ struct GusttyAgentStoreTests {
         let report = try GusttyCLI.parse(["agents", "report", id.uuidString, "blocked"], environment: [:])
         #expect(report.request.agentID == id && report.request.status == "blocked")
         for args in [["agents", "list", "extra"], ["agents", "add-fixture", "bad", "Name"],
-                     ["agents", "report", id.uuidString, "idle"], ["agents", "focus"],
+                     ["agents", "report", id.uuidString, "invented"], ["agents", "focus"],
                      ["agents", "remove", "bad"], ["agents", "report", id.uuidString]] {
             #expect(throws: (any Error).self) { try GusttyCLI.parse(args, environment: [:]) }
         }

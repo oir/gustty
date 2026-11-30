@@ -15,7 +15,7 @@ struct GusttyAgentToastsView: View {
                 ForEach(store.toasts(in: windows.windowID(containing: tabID))) { toast in
                     if let agent = store.agents.first(where: { $0.id == toast.agentID }) {
                         let presentation = store.presentation(for: agent)
-                        let statusText = toast.status == .done ? "finished" : "needs input"
+                        let statusText = toast.status == .done ? "finished" : (toast.status == .error ? "reported an error" : "needs input")
                         HStack(alignment: .top, spacing: 8) {
                             Button { visit(agent.id) } label: {
                                 HStack(alignment: .top, spacing: 10) {

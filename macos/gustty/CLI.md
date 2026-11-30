@@ -236,6 +236,8 @@ tabs before cancellation. Use list/inspect afterward to check which IDs remain.
 "$GUSTTY_CLI" +gustty agents remove AGENT_UUID
 "$GUSTTY_CLI" +gustty agents run-codex -- --model YOUR_MODEL
 "$GUSTTY_CLI" +gustty agents run-claude -- --model sonnet
+"$GUSTTY_CLI" +gustty agents run --app my-harness --name "My Harness" -- my-harness
+"$GUSTTY_CLI" +gustty agents report-custom < REPORT.json
 ```
 
 `agents list` is app-wide, even though each sidebar shows its own window's agents.
@@ -253,7 +255,15 @@ The launchers require a Gustty terminal. See [Codex sessions](../../README.md#co
 and [Claude Code sessions](../../README.md#claude-code-sessions-experimental) for
 requirements, supported invocation modes and hook review. `agents add-fixture`
 and `agents report` are for [simulated agents](../../test/gustty/README.md#simulated-agents);
-real entries are managed by provider events.
+real entries are managed by provider events or custom harness reports.
+
+`agents run` tracks a custom foreground executable without adding provider hooks.
+`agents report-custom` reads one versioned JSON report from stdin and obtains its
+agent identity and reporting token from the inherited environment. Its socket
+deadline is half a second. It exits zero on success, one on failure, and is a
+silent no-op outside a custom launch. See the [custom harness contract](CUSTOM-AGENTS.md)
+for status fields, progress, exact-session restoration, and migration plans.
+Custom entries have `source: "custom"` and use their supplied name as the label.
 
 ## Foreground utilities
 

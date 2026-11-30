@@ -225,6 +225,14 @@ visits the terminal. Repeated reports are idempotent. Fixtures share the real
 attention policy and show a **Simulated** label; `agents report` accepts fixtures
 only.
 
+## Custom harness checks
+
+Custom harness coverage runs without an account or desktop automation in
+`GusttyCustomAgentTests`, `GusttyAgentStoreTests` and `test-provider-cli.py`.
+It checks report ordering, launch-token isolation, status and resume clearing,
+literal launch arguments, PID/TTY preservation, failed-exec cleanup and exact
+argv/cwd restoration. These checks use a disposable executable and private socket.
+
 ## Live provider checks
 
 Automated providers are substitutes. After their checks pass, validate an actual

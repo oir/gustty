@@ -4,7 +4,8 @@ import Foundation
 /// app or a newly created pane. Clear it before libghostty snapshots the app
 /// environment and again from explicit surface overrides inherited on splits.
 enum GusttyTerminalEnvironment {
-    static let agentVariables = ["GUSTTY_AGENT_ID", "CODEX_THREAD_ID", "CLAUDECODE", "GUSTTY_RESUME_TOKEN"]
+    static let agentVariables = ["GUSTTY_AGENT_ID", "GUSTTY_AGENT_TOKEN", "GUSTTY_AGENT_PROTOCOL", "GUSTTY_AGENT_EXECUTABLE",
+                                 "CODEX_THREAD_ID", "CLAUDECODE", "GUSTTY_RESUME_TOKEN"]
 
     static func prepare(_ configuration: inout Ghostty.SurfaceConfiguration, terminalID: UUID) {
         for name in agentVariables { configuration.environmentVariables.removeValue(forKey: name) }

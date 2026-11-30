@@ -3,11 +3,12 @@ import Foundation
 /// Sidebar sections are presentation only; provider status and CLI order stay intact.
 enum GusttyAgentGroup: String, CaseIterable {
     case needsInput = "needs-input"
-    case done, working, idle, other
+    case error, done, working, idle, other
 
     var title: String {
         switch self {
         case .needsInput: return "Needs input"
+        case .error: return "Error"
         case .done: return "Done"
         case .working: return "Working"
         case .idle: return "Idle"
@@ -18,6 +19,8 @@ enum GusttyAgentGroup: String, CaseIterable {
     static func containing(_ agent: GusttyAgentInfo) -> Self {
         switch agent.status {
         case .blocked: return .needsInput
+        case .error: return .error
+        case .idle: return .idle
         case .done: return agent.hasUnseenCompletion ? .done : .idle
         case .working: return .working
         // Restored, interrupted and stale reports must not imply known idle activity.

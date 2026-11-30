@@ -34,7 +34,9 @@ enum GusttyCLI {
            gustty +gustty [--socket PATH] agents list
            gustty +gustty [--socket PATH] agents add-fixture TERMINAL_UUID NAME
            gustty +gustty [--socket PATH] agents inspect|focus|remove AGENT_UUID
-           gustty +gustty [--socket PATH] agents report AGENT_UUID unknown|working|blocked|done
+           gustty +gustty [--socket PATH] agents report AGENT_UUID unknown|idle|working|blocked|done|error
+           gustty +gustty [--socket PATH] agents run --app ID [--name NAME] -- EXECUTABLE [ARGUMENTS...]
+           gustty +gustty [--socket PATH] agents report-custom < REPORT.json
            gustty +gustty [--socket PATH] agents run-codex [-- CODEX_ARGUMENTS...]
            gustty +gustty [--socket PATH] agents run-claude [-- CLAUDE_ARGUMENTS...]
            gustty +gustty [--socket PATH] integrations check
@@ -192,6 +194,9 @@ enum GusttyCLI {
             return status
         }
         if let status = GusttyAgentResumeCLI.runIfRequested(arguments, environment: ProcessInfo.processInfo.environment) {
+            return status
+        }
+        if let status = GusttyCustomAgentCLI.runIfRequested(arguments, environment: ProcessInfo.processInfo.environment) {
             return status
         }
         if let status = GusttyCodexCLI.runIfRequested(arguments, environment: ProcessInfo.processInfo.environment) {

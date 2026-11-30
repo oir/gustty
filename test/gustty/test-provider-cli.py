@@ -85,6 +85,7 @@ class ProviderCLITests(unittest.TestCase):
         self.path = self.root / "control.sock"
         self.terminal = str(uuid.uuid4()).upper()
         self.agent = str(uuid.uuid4()).upper()
+        self.agent_token = str(uuid.uuid4()).upper()
         self.install_providers()
 
     def install_providers(self, codex_version="codex-cli 0.167.1"):
@@ -124,11 +125,13 @@ sys.exit(17)
     def environment(self, **changes):
         environment = dict(os.environ, PATH=str(self.bin), GUSTTY_PROVIDER_TRACE=str(self.trace),
                            GUSTTY_TERMINAL_ID=self.terminal, GUSTTY_SOCKET=str(self.path),
-                           GUSTTY_AGENT_ID="", CODEX_THREAD_ID="", CLAUDECODE="",
+                           GUSTTY_AGENT_ID="", GUSTTY_AGENT_TOKEN="", CODEX_THREAD_ID="", CLAUDECODE="",
                            GUSTTY_INTEGRATION_SHELL="", GUSTTY_CODEX_WRAPPER="", GUSTTY_CLAUDE_WRAPPER="",
                            GUSTTY_DISABLE_CODEX_INTEGRATION="0", GUSTTY_DISABLE_CLAUDE_INTEGRATION="0",
                            CODEX_HOME=str(self.root / "codex-config"), CLAUDE_CONFIG_DIR=str(self.root / "claude-config"))
         environment.update(changes)
+        if "GUSTTY_AGENT_PROTOCOL" not in changes:
+            environment.pop("GUSTTY_AGENT_PROTOCOL", None)
         return environment
 
     def server(self, response=None):
@@ -139,16 +142,145 @@ sys.exit(17)
     def response(self, request):
         self.assertEqual(request["version"], 1)
         if request["command"].startswith("agents.register-"):
-            return {"version": 1, "ok": True, "agent": {
+            response = {"version": 1, "ok": True, "agent": {
                 "id": self.agent, "terminalID": self.terminal, "tabID": str(uuid.uuid4()),
                 "windowID": str(uuid.uuid4()), "name": request["name"],
                 "source": request["command"].removeprefix("agents.register-"),
                 "status": "unknown", "hasUnseenCompletion": False,
             }}
+            if request["command"] == "agents.register-custom":
+                response["agentToken"] = self.agent_token
+            return response
         return {"version": 1, "ok": True}
 
     def calls(self):
         return [json.loads(line) for line in self.trace.read_text().splitlines()] if self.trace.exists() else []
+
+    def install_custom_harness(self):
+        harness = self.bin / "my-harness"
+        harness.write_text("#!" + sys.executable + "\n" + r'''
+import json, os, sys
+with open(os.environ["GUSTTY_PROVIDER_TRACE"], "a") as output:
+    output.write(json.dumps({"arguments": sys.argv[1:], "pid": os.getpid(), "cwd": os.getcwd(),
+                            "agent": os.environ.get("GUSTTY_AGENT_ID"),
+                            "token": os.environ.get("GUSTTY_AGENT_TOKEN"),
+                            "protocol": os.environ.get("GUSTTY_AGENT_PROTOCOL"),
+                            "executable": os.environ.get("GUSTTY_AGENT_EXECUTABLE"),
+                            "resume_token": os.environ.get("GUSTTY_RESUME_TOKEN"),
+                            "tty": os.isatty(0) and os.isatty(1)}) + "\n")
+sys.exit(17)
+''')
+        harness.chmod(0o700)
+        return harness
+
+    def test_custom_harness_preserves_argv_pid_tty_and_exit_status(self):
+        harness = self.install_custom_harness()
+        server = self.server()
+        arguments = ["--model", "two words", "", "';$(touch never-executed)'", "--name", "literal"]
+        status, output, pid = self.invoke(["agents", "run", "--app", "my-harness", "--name", "My Harness",
+                                         "--", "my-harness", *arguments], terminal=True)
+        self.assertEqual(status, 17, output)
+        self.assertEqual(len(server.requests), 1)
+        request = server.requests[0]
+        self.assertEqual(request["command"], "agents.register-custom")
+        self.assertEqual(request["processID"], pid)
+        self.assertEqual(request["customLaunch"], {"app": "my-harness", "executable": str(harness)})
+        self.assertNotIn("resumeToken", request)
+        self.assertEqual(self.calls(), [{"arguments": arguments, "pid": pid, "cwd": str(self.root.resolve()),
+            "agent": self.agent, "token": self.agent_token, "protocol": "1", "executable": str(harness),
+            "resume_token": None, "tty": True}])
+
+    def test_custom_reports_use_inherited_context_and_versioned_json(self):
+        server = self.server()
+        environment = self.environment(GUSTTY_AGENT_PROTOCOL="1", GUSTTY_AGENT_ID=self.agent,
+                                       GUSTTY_AGENT_TOKEN=self.agent_token)
+        reports = [{"version": 1, "sequence": 1, "state": "blocked", "kind": "question", "msg": "Pick a branch"},
+                   {"version": 1, "sequence": 2, "state": "working", "progress": 40},
+                   {"version": 1, "sequence": 3, "resume": {"argv": ["/opt/harness", "resume", "exact-id"], "cwd": "/tmp"}},
+                   {"version": 1, "sequence": 4, "resume": {"clear": True}}]
+        for report in reports:
+            status, output, _ = self.invoke(["agents", "report-custom"], environment=environment,
+                                             input=json.dumps(report).encode())
+            self.assertEqual(status, 0, output)
+            self.assertEqual(server.requests[-1], {"version": 1, "command": "agents.custom-report",
+                "agentID": self.agent, "agentToken": self.agent_token, "customReport": report})
+            self.assertNotIn(self.agent_token.encode(), output)
+        self.assertEqual(self.calls(), [])
+
+    def test_custom_report_missing_context_and_invalid_input_do_not_contact_app(self):
+        server = self.server()
+        status, output, _ = self.invoke(["agents", "report-custom"], input=b"not JSON")
+        self.assertEqual((status, output), (0, b""))
+        environment = self.environment(GUSTTY_AGENT_PROTOCOL="1", GUSTTY_AGENT_ID=self.agent,
+                                       GUSTTY_AGENT_TOKEN=self.agent_token)
+        for data in [b"not JSON", b"x" * 65537, b'{"sequence":1,"state":"working"}',
+                     b'{"version":2,"sequence":1,"state":"working"}',
+                     b'{"version":1,"sequence":0,"state":"done"}',
+                     b'{"version":1,"sequence":1,"state":"done","progress":100}']:
+            status, output, _ = self.invoke(["agents", "report-custom"], environment=environment, input=data)
+            self.assertEqual(status, 1, output)
+        for changes in [{"GUSTTY_AGENT_PROTOCOL": "2"}, {"GUSTTY_AGENT_TOKEN": ""}]:
+            status, output, _ = self.invoke(["agents", "report-custom"], environment=dict(environment, **changes), input=b"{}")
+            self.assertEqual(status, 1, output)
+        self.assertEqual(server.requests, [])
+
+    def test_custom_launch_requires_foreground_terminal_and_registration(self):
+        self.install_custom_harness()
+        server = self.server(lambda _: {"version": 1, "ok": False, "error": {"code": "agent_exists", "message": "Occupied"}})
+        arguments = ["agents", "run", "--app", "harness", "--", "my-harness"]
+        status, output, _ = self.invoke(arguments)
+        self.assertEqual(status, 1, output)
+        self.assertEqual(server.requests, [])
+        status, output, _ = self.invoke(arguments, terminal=True)
+        self.assertEqual(status, 1, output)
+        self.assertEqual(len(server.requests), 1)
+        self.assertEqual(self.calls(), [])
+
+    def test_custom_failed_exec_unregisters_the_agent(self):
+        harness = self.bin / "invalid-executable"
+        harness.write_text("This executable has no interpreter.\n")
+        harness.chmod(0o700)
+        server = self.server()
+        status, output, _ = self.invoke(["agents", "run", "--app", "harness", "--", str(harness)], terminal=True)
+        self.assertEqual(status, 1, output)
+        self.assertEqual([r["command"] for r in server.requests], ["agents.register-custom", "agents.remove"])
+
+    def test_custom_restore_reuses_exact_argv_cwd_and_a_fresh_report_token(self):
+        harness = self.install_custom_harness()
+        directory = self.root / "saved project"
+        directory.mkdir()
+        resume_token = str(uuid.uuid4()).upper()
+        arguments = ["resume", "exact-id", "two words", ""]
+        saved = {"version": 1, "launch": {"app": "my-harness", "executable": str(harness)}, "name": "My Harness",
+                 "command": {"argv": [str(harness), *arguments], "cwd": str(directory)}}
+
+        def respond(request):
+            if request["command"] == "agents.claim-resume":
+                return {"version": 1, "ok": True, "customResume": saved}
+            return self.response(request)
+
+        server = self.server(respond)
+        status, output, pid = self.invoke(["agents", "restore", resume_token], terminal=True)
+        self.assertEqual(status, 17, output)
+        self.assertEqual([r["command"] for r in server.requests], ["agents.claim-resume", "agents.register-custom"])
+        self.assertEqual(server.requests[-1]["resumeToken"], resume_token)
+        run = self.calls()[-1]
+        self.assertEqual((run["arguments"], run["cwd"], run["pid"], run["token"]),
+                         (arguments, str(directory.resolve()), pid, self.agent_token))
+        self.assertIsNone(run["resume_token"])
+
+    def test_custom_restore_rejects_changed_executable_or_missing_cwd(self):
+        harness = self.install_custom_harness()
+        saved = {"version": 1, "launch": {"app": "harness", "executable": str(harness)}, "name": "Harness",
+                 "command": {"argv": ["/bin/sh", "-c", "echo unsafe"], "cwd": str(self.root)}}
+        server = self.server(lambda _: {"version": 1, "ok": True, "customResume": saved})
+        for command in [saved["command"], {"argv": [str(harness), "resume", "id"], "cwd": str(self.root / "missing")}]:
+            saved["command"] = command
+            status, output, _ = self.invoke(["agents", "restore", str(uuid.uuid4())], terminal=True)
+            self.assertEqual(status, 1, output)
+            self.assertIn(b"This pane is available as a shell", output)
+        self.assertEqual([r["command"] for r in server.requests], ["agents.claim-resume"] * 2)
+        self.assertEqual(self.calls(), [])
 
     def health_context(self, **changes):
         context = {"shell": "zsh", "searchPath": str(self.bin), "codex": "active", "claude": "active",

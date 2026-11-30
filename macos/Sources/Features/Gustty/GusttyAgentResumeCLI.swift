@@ -27,7 +27,17 @@ enum GusttyAgentResumeCLI {
                 throw GusttyControlSocket.SocketError(message: "Session resumption requires its restored interactive pane")
             }
             let path = environment["GUSTTY_SOCKET"] ?? GusttyControlSocket.defaultPath()
-            let session = try claim(token, terminalID: terminal, path: path)
+            let response = try claim(token, terminalID: terminal, path: path)
+            if let session = response.customResume {
+                guard session.isValid else { throw GusttyControlSocket.SocketError(message: "Invalid saved harness reference") }
+                guard FileManager.default.changeCurrentDirectoryPath(session.command.cwd) else {
+                    throw GusttyControlSocket.SocketError(message: "The saved working directory is unavailable")
+                }
+                FileHandle.standardError.write(Data("Gustty: reopening \(session.name).\n".utf8))
+                try GusttyCustomAgentCLI.launch(session.launch, name: session.name,
+                    arguments: Array(session.command.argv.dropFirst()), environment: environment, socket: path, resumeToken: token)
+            }
+            guard let session = response.resume else { throw GusttyControlSocket.SocketError(message: "Missing saved session reference") }
             guard session.isValid else { throw GusttyControlSocket.SocketError(message: "Invalid saved session reference") }
             // A deleted/moved project must not fall back to launching in HOME.
             guard FileManager.default.changeCurrentDirectoryPath(session.context.workingDirectory) else {
@@ -58,14 +68,14 @@ enum GusttyAgentResumeCLI {
         }
     }
 
-    private static func claim(_ token: UUID, terminalID: UUID, path: String) throws -> GusttyAgentResume {
+    private static func claim(_ token: UUID, terminalID: UUID, path: String) throws -> GusttyControlResponse {
         let deadline = ProcessInfo.processInfo.systemUptime + 5
         repeat {
             let response = try? GusttyControlSocket.request(
                 .init(command: "agents.claim-resume", terminalID: terminalID, processID: getpid(), resumeToken: token),
                 path: path, timeoutSeconds: 0.25)
             if let response {
-                if response.ok, let session = response.resume { return session }
+                if response.ok, response.resume != nil || response.customResume != nil { return response }
                 if response.error?.code != "terminal_not_ready" {
                     throw GusttyControlSocket.SocketError(message: response.error?.message ?? "Resume claim failed")
                 }

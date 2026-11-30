@@ -28,6 +28,9 @@ struct GusttyControlRequest: Codable, Sendable {
     var utilityCommand: String?
     var shellContext: GusttyShellIntegrationContext?
     var shellObservedAt: TimeInterval?
+    var customLaunch: GusttyCustomAgent.Launch?
+    var customReport: GusttyCustomAgent.Report?
+    var agentToken: UUID?
 }
 
 struct GusttyPaneInfo: Codable, Equatable, Identifiable, Sendable {
@@ -70,7 +73,7 @@ struct GusttyTabInfo: Codable, Equatable, Identifiable, Sendable {
 }
 
 enum GusttyAgentStatus: String, Codable, CaseIterable, Sendable {
-    case unknown, working, blocked, done
+    case unknown, idle, working, blocked, done, error
 
     var label: String { rawValue.capitalized }
 }
@@ -96,10 +99,11 @@ struct GusttyAgentInfo: Codable, Equatable, Identifiable, Sendable {
         switch source {
         case "fixture": return "Simulated"
         case "claude": return "Claude Code"
+        case "custom": return name
         default: return "Codex"
         }
     }
-    var needsAttention: Bool { status == .blocked || hasUnseenCompletion }
+    var needsAttention: Bool { status == .blocked || status == .error || hasUnseenCompletion }
 }
 
 struct GusttyControlResponse: Codable, Sendable {
@@ -130,6 +134,8 @@ struct GusttyControlResponse: Codable, Sendable {
     var tasks: [GusttyTask]?
     var task: GusttyTask?
     var resume: GusttyAgentResume?
+    var customResume: GusttyCustomAgentResume?
+    var agentToken: UUID?
     var layout: GusttyLayoutSnapshot?
     var closeStatus: CloseStatus?
     var utilitySession: GusttyForegroundUtilityInfo?

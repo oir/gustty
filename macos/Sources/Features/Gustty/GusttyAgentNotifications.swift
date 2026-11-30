@@ -68,7 +68,7 @@ final class GusttyAgentNotifications {
         if !soundOnly {
             content.title = presentation.title
             content.subtitle = presentation.project ?? ""
-            content.body = status == .done ? "Done" : "Needs input"
+            content.body = status == .done ? "Done" : (status == .error ? "Error" : "Needs input")
         }
         content.sound = sound.notificationSound
         content.categoryIdentifier = Self.category

@@ -21,6 +21,7 @@ You can still read the original overview in [Ghostty's README](README.ghostty.md
 - [Build and install](#local-build-for-daily-use)
 - [Configuration](#configuration) and [restoration](#restoration)
 - [Agent overview](#agent-overview), [Codex](#codex-sessions) and [Claude Code](#claude-code-sessions-experimental)
+- [Custom agent harnesses](macos/gustty/CUSTOM-AGENTS.md)
 - [Native windows](#native-windows-and-tabs), [utilities](#utilities) and [CLI reference](macos/gustty/CLI.md)
 - [Development](macos/gustty/HACKING.md) and [tests](test/gustty/README.md)
 - [Report a security vulnerability privately](SECURITY.md)
@@ -233,6 +234,9 @@ conversation it selected, even if a newer conversation now exists.
 Exited agents stay closed. Quitting interrupts running work. Gustty doesn't
 resend prompts, resume ordinary programs or restore scrollback.
 
+[Custom harnesses](macos/gustty/CUSTOM-AGENTS.md#report-a-resume-command) can opt in
+by reporting an exact resume command and working directory.
+
 Native extensions can opt into [per-pane UI restoration](macos/gustty/extensions/README.md#optional-window-restoration).
 Gustty reopens approved extensions over the restored shells with their saved
 state, such as unfinished drafts. Back to Terminal reveals the new shell. If an
@@ -314,6 +318,9 @@ and can be collapsed. Done contains completions you haven't visited yet. Visitin
 one moves it to Idle. Other contains unknown, restored, interrupted and stale
 states.
 
+Custom harnesses can also report an **Error**, grouped after Needs input, or an
+explicit **Idle** state. Errors use the Needs input notification preferences.
+
 An agent always enters its new group at the top, including when you visit a Done
 agent and it moves to Idle. Repeated reports or visits within the same group
 don't reorder it. Collapsed sections stay collapsed across that window's tabs
@@ -345,6 +352,8 @@ to open windows. An empty value restores `comfortable`.
 | Working                     | Synchronized blue spinners; static circular arrows with macOS **Reduce Motion** |
 | Needs input / Blocked       | Amber exclamation mark                                            |
 | Done / Idle                 | Checkmark, muted for Idle in priority mode                        |
+| Explicit Idle (custom)      | Neutral circle                                                   |
+| Error (custom)              | Amber cross in a circle                                          |
 | Interrupted                 | Neutral pause symbol                                              |
 | Restored                    | Neutral bookmark in a circle                                      |
 | Unknown / waiting for hooks | Question mark                                                     |
@@ -579,6 +588,19 @@ brief-mode questions, background agents or remote sessions.
 Claude's own settings control its notifications. Gustty's quiet policy only
 affects notifications it creates. For account-based checks, see the
 [live-provider test instructions](test/gustty/README.md#live-provider-checks).
+
+## Custom agent harnesses (experimental)
+
+Launch your own foreground harness with:
+
+```sh
+"$GUSTTY_CLI" +gustty agents run --app my-harness --name "My Harness" -- my-harness
+```
+
+The harness reports status, activity text and optional progress through the
+bundled CLI. It can supply an exact command for restoring its conversation.
+See the [custom harness guide](macos/gustty/CUSTOM-AGENTS.md) for the versioned
+JSON contract, examples and the intended migration to upstream OSC support.
 
 ## Utilities
 

@@ -10,7 +10,7 @@ struct GusttyAgentNotificationSettings: Equatable {
 
     func policy(for status: GusttyAgentStatus) -> Policy {
         switch status {
-        case .blocked: needsInput
+        case .blocked, .error: needsInput
         case .done: done
         default: .off
         }
@@ -18,7 +18,7 @@ struct GusttyAgentNotificationSettings: Equatable {
 
     func sound(for status: GusttyAgentStatus) -> Sound {
         switch status {
-        case .blocked: needsInputSound
+        case .blocked, .error: needsInputSound
         case .done: doneSound
         default: .off
         }

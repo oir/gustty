@@ -102,6 +102,19 @@ extension GusttyControlCommand {
                 launch = .provider(provider, process: pid, resume: request.resumeContext)
             } else { launch = .fixture }
             return .agent(.register(.init(terminalID: request.terminalID!, name: name, launch: launch)))
+        case "agents.register-custom":
+            try arguments.check([.terminalID, .name, .processID, .customLaunch, .resumeToken],
+                                required: [.terminalID, .name, .processID, .customLaunch])
+            guard let launch = request.customLaunch, launch.isValid,
+                  GusttyCustomAgent.validText(request.name!, limit: 80), request.processID! > 1 else {
+                throw arguments.invalid("Invalid custom harness launch")
+            }
+            return .agent(.register(.init(terminalID: request.terminalID!, name: request.name!,
+                launch: .custom(launch, process: request.processID!, resumeToken: request.resumeToken))))
+        case "agents.custom-report":
+            try arguments.check([.agentID, .agentToken, .customReport], required: [.agentID, .agentToken, .customReport])
+            guard request.customReport!.isValid else { throw arguments.invalid("Invalid custom harness report") }
+            return .agent(.customReport(request.agentID!, token: request.agentToken!, request.customReport!))
         case "agents.inspect", "agents.focus", "agents.remove", "agents.report":
             let fields: Set<Arguments.Field> = request.command == "agents.report" ? [.agentID, .status] : [.agentID]
             try arguments.check(fields, required: [.agentID])
@@ -112,7 +125,7 @@ extension GusttyControlCommand {
             case "agents.remove": return .agent(.remove(id))
             default:
                 guard let raw = request.status, let status = GusttyAgentStatus(rawValue: raw) else {
-                    throw GusttyControlResponse.Failure(code: "invalid_status", message: "Use unknown, working, blocked, or done")
+                    throw GusttyControlResponse.Failure(code: "invalid_status", message: "Use unknown, idle, working, blocked, done, or error")
                 }
                 return .agent(.report(id, status))
             }
@@ -204,6 +217,7 @@ extension GusttyControlCommand {
             case terminalID, windowID, tabID, name, workingDirectory, agentID, status, processID, codexEvent, claudeEvent
             case paneID, direction, date, eventID, taskID, resumeContext, resumeToken, targetPaneID, amount, utilityToken
             case utilityBundlePath, utilityCommand, shellContext, shellObservedAt
+            case customLaunch, customReport, agentToken
         }
         let request: GusttyControlRequest
         let supplied: Set<Field>
@@ -222,6 +236,8 @@ extension GusttyControlCommand {
                 .utilityBundlePath: request.utilityBundlePath != nil, .utilityCommand: request.utilityCommand != nil,
                 .shellContext: request.shellContext != nil,
                 .shellObservedAt: request.shellObservedAt != nil,
+                .customLaunch: request.customLaunch != nil, .customReport: request.customReport != nil,
+                .agentToken: request.agentToken != nil,
             ]
             supplied = Set(fields.compactMap { $0.value ? $0.key : nil })
         }
