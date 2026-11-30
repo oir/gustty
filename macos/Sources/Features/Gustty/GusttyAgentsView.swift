@@ -301,7 +301,7 @@ struct GusttyAgentsView: View {
                 )
                 .overlay(alignment: .leading) {
                     if selected {
-                        RoundedRectangle(cornerRadius: 2)
+                        Rectangle()
                             .fill(foreground.opacity(activeState == .inactive ? 0.28 : 0.65))
                             .frame(width: 3)
                             .padding(.vertical, markerInset)
