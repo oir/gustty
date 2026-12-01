@@ -1,17 +1,19 @@
 # Gustty for macOS
 
-Gustty is a macOS fork of Ghostty with an agent activity sidebar, a local CLI and utility extensions.
-What if herdr (or rather, a subset of its features) was directly built on top of Ghostty,
+Gustty is a macOS fork of [Ghostty](https://ghostty.org) with an agent activity sidebar, a local CLI for agents and utility extensions.
+
+> What if [herdr](https://herdr.dev) (or rather, a subset of its features) was directly built on top of Ghostty,
 to provide a much more familiar and native experience to Ghostty users?
-Gustty explores that question.
+
+Gustty explores this question.
 
 > [!CAUTION]
 > Highly experimental. Heavily vibe coded. No guarantees. Anything can break at any time.
 > **Use at your own risk.**
 
 - macOS support only.
-- No separate daemon or persistent background sessions.
-  Optional restoration resumes supported conversations after relaunch.
+- No separate daemon. Gustty doesn't keep agents running after you quit.
+  Optional restoration reopens supported conversations after relaunch.
 - Non-goal: Remote access to agents. Gustty is a terminal, not a server.
 - Non-goal: Spaces. Gustty keeps Ghostty layout: Windows, tabs, and panes.
 - libghostty remains unchanged, Gustty's changes reside in the application layer.
@@ -166,7 +168,7 @@ Gustty adds these settings:
 | Setting                          | Default      | Values                                                            |
 | -------------------------------- | ------------ | ----------------------------------------------------------------- |
 | `gustty-agent-icon`              | `color`      | `color`, `mono`, `none`                                           |
-| `gustty-agent-label`             | `title`      | `title` for the pane/session title, `provider` for Codex/Claude Code |
+| `gustty-agent-label`             | `title`      | `title` for pane/session titles; `provider` for the provider or custom harness name |
 | `gustty-agent-sort`              | `priority`   | `fixed` registration order, `priority` collapsible status sections   |
 | `gustty-agent-status-display`    | `icons`      | `icons`, `text`, `both`                                             |
 | `gustty-agent-density`           | `comfortable` | `comfortable`, `tight`, `compact`                                 |
@@ -251,8 +253,10 @@ extension restores each pane's draft, but its task list lasts only for the sessi
 
 New activity updates these states as usual. Restoration doesn't trigger an
 attention toast. The provider keeps the conversation history. Gustty saves
-conversation references and supported launch settings; it doesn't save
-transcripts or credentials.
+conversation references and supported launch settings. It doesn't copy provider
+transcripts or authentication files. Custom harness resume commands and their
+working directories are saved exactly as supplied. Harness authors must keep
+secrets out of saved arguments.
 
 Saved launch options, including explicit approval and sandbox settings, are
 printed and reused when an agent reopens. These come from its original launch
@@ -271,10 +275,9 @@ message, though tracking can continue. Gustty doesn't replay prompts, picker,
 continue or fork actions, or worktree creation. Claude's compatibility with real
 sessions remains experimental.
 
-Tabs that have hosted utilities last only for the session. Gustty can still read
-older terminal-only archives. When upgrading from a build with spaces, saved
-native tab groups become visible windows with their terminal layouts and
-resumable agents intact. Space names and folders are no longer used.
+Native utility tabs remain session-only. Terminals covered by foreground
+utilities can still be restored. Extensions can also restore their saved UI
+state as described above.
 
 ## Native windows and tabs
 
