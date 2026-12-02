@@ -1,0 +1,69 @@
+# Codex
+
+## Launch
+
+Run Codex as usual in a Gustty zsh, bash or fish terminal:
+
+```sh
+codex
+codex --model YOUR_MODEL
+codex resume --last
+```
+
+Automatic tracking requires Ghostty shell integration and `codex-cli 0.167.1` or
+newer on PATH. Gustty expects `codex-cli X.Y.Z` from `codex --version`, allowing
+whitespace around it. It doesn't try to extract an upstream version from custom
+banners. Compatible custom builds can use the version-check override below,
+provided they support the upstream hook and launch options.
+
+Gustty leaves shell startup files and global Codex settings unchanged. Existing
+custom `codex` functions take priority; zsh/bash aliases that expand to `codex`
+can use the integration. Ghostty's shell-integration requirements still apply,
+including a recent Bash for automatic injection. For other shells, or with
+`shell-integration = none`, use the explicit launcher:
+
+```sh
+"$GUSTTY_CLI" +gustty agents run-codex
+"$GUSTTY_CLI" +gustty agents run-codex -- --model YOUR_MODEL
+```
+
+## Hooks
+
+Gustty supplies status hooks for each tracked launch. When asked, review new or
+changed hooks with Codex's `/hooks`, then send a fresh prompt. Until a hook runs,
+the row shows Unknown / Waiting for hooks. Startup trust and login flows without
+hooks aren't tracked. Running a development build from a different path may
+require another review. Gustty doesn't enable disabled hooks or approve tools.
+
+## Untracked commands and opt-outs
+
+Help and version requests, administrative commands, `exec`/`review`, remote
+sessions, unknown options, redirected or background invocations, and calls from
+nested agents pass through without registering an agent. If the provider version
+or listener prevents automatic tracking, Codex runs normally with a short
+notice. Arguments and exit status stay unchanged. Use `command codex ...`, an
+absolute executable path or `env codex ...` to bypass the shell function. Set
+`GUSTTY_DISABLE_CODEX_INTEGRATION=1` to disable automatic tracking.
+
+## Custom builds
+
+If a compatible custom build has an unrecognizable version banner, set
+`gustty-codex-version-check = false` in the Gustty config and use **Reload
+Configuration** before launching again. This skips the version probe for
+automatic and explicit tracked launches, including restoration. Integration
+health then shows **Compatibility assumed by configuration**. The default is
+`true`. Skipping the check doesn't add missing features or change provider
+permissions. An incompatible CLI may reject Gustty's launch options, or its
+status, notifications and restoration may not work fully. Without the version
+check, Gustty can't use a version failure to fall back to an untracked launch;
+provider startup errors return you to the shell.
+
+## Status and limitations
+
+Questions and tool approval requests show Needs input. Async questions stay
+blocked until you reply or send a new prompt that supersedes them. After five
+minutes without a supported report, Working/Blocked becomes Unknown / No recent
+report. This can happen during a long operation that's still running normally.
+A valid report updates the status again. Done means the provider reported that
+the turn finished. Exiting Codex removes its row while the shell can stay open;
+`agents remove` only detaches tracking.

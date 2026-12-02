@@ -15,7 +15,7 @@ upstream revision. Keep provider interpretation and Gustty behavior in Swift.
 The hook-free investigation found status and restoration gaps; migration and the
 proposed OSC 7501 bridge are deferred. Current provider hooks remain supported.
 
-[Custom harnesses](CUSTOM-AGENTS.md) use a versioned local reporting interface.
+[Custom harnesses](../../docs/custom-agents.md) use a versioned local reporting interface.
 `GusttyCustomAgent` defines status and resume data independently of the CLI/socket
 transport. `agents run` replaces its launcher with the harness, and the store
 watches that PID. Reports are scoped to a launch token and sequence; saved
@@ -52,7 +52,7 @@ the combined app notices.
 
 ## Local builds
 
-Install the [build prerequisites](../../README.md#local-build-for-daily-use)
+Install the [build prerequisites](../../docs/getting-started.md)
 first: the pinned Zig version, full Xcode with its SDK and Metal Toolchain, and
 Nushell. The build and install commands do not require Python.
 
@@ -203,7 +203,7 @@ orders inherited Ghostty configuration before the optional Gustty override.
 [GusttyConfig](../Sources/Features/Gustty/GusttyConfig.swift) handles app-owned
 keys around the upstream parser, preserving include paths, diagnostics and
 configuration cloning. Public precedence/reset behavior is documented once in
-[Configuration](../../README.md#configuration).
+[Configuration](../../docs/configuration.md).
 
 `GHOSTTY_CONFIG_PATH` is an explicit isolated launch configuration: it bypasses
 both personal layers. Use it for fixtures rather than changing personal files.
@@ -232,7 +232,7 @@ They use the normal agent-focus path and share the in-flight guard;
 successful visits acknowledge completions as row clicks do. Menu hints resolve
 each action's own last configured trigger. General traversal has no default
 shortcut.
-See [Gustty keybindings](KEYBINDINGS.md) for supported syntax and scope.
+See [Gustty keybindings](../../docs/keybindings.md) for supported syntax and scope.
 
 `back_to_terminal` routes only to the focused foreground utility, including its
 toolbar and native field editor. The menu, toolbar button and optional extension
@@ -249,7 +249,7 @@ Surface config changes update the session, context and existing view through
 the optional `themeDidChange(_:in:)` callback, including when unfocused. Equal
 color snapshots are suppressed, and no new per-pane theme settings are added.
 The SDK crosses only Objective-C/AppKit protocols and values, not SwiftUI or
-app-module types. See [extension theme colors](extensions/README.md#theme-colors).
+app-module types. See [extension theme colors](../../docs/extensions.md#theme-colors).
 
 ## Agent notifications
 
@@ -320,7 +320,7 @@ failures and lost responses are never replayed automatically. A held lock preven
 replacing a live endpoint; stale sockets are
 removed only after taking the lock. Socket I/O uses background queues and app
 state stays on the main actor. User-facing endpoints and errors are in the
-[CLI reference](CLI.md#endpoint-and-errors).
+[CLI reference](../../docs/cli.md#endpoint-and-errors).
 
 If the default `/tmp/gustty-<uid>` directory is unavailable or unsafe, endpoint
 selection uses macOS's private per-user temporary directory. A digest of the
@@ -347,7 +347,7 @@ and rejects one reporting unsaved changes;
 pane focus visits its native content. Opt-in native extensions save a bounded
 per-view JSON snapshot plus installed name/identifier in the existing surface
 archive. The optional V3 methods and state-changed callback are documented in
-[the extension contract](extensions/README.md#optional-window-restoration).
+[the extension contract](../../docs/extensions.md#optional-window-restoration).
 Extensions without restoration callbacks and built-in utilities do not save foreground UI state.
 
 After the restored controller loads its window, each surface consumes its saved
@@ -366,7 +366,7 @@ exits, clean utilities close; extensions with unsaved changes stay mounted and
 retain their normal Back to Terminal confirmation. Quit delivers
 cleanup without removing views or invalidating their final restoration snapshots.
 Moving a terminal does not end its extension session. See
-[unsaved changes and cleanup](extensions/README.md#unsaved-changes-and-cleanup).
+[unsaved changes and cleanup](../../docs/extensions.md#unsaved-changes-and-cleanup).
 
 Each V3 context also captures the terminal UUID and initial working directory
 before view creation, including restoration. The directory comes from that
@@ -374,7 +374,7 @@ surface's last report or explicit launch configuration; an empty report remains
 unknown. Restored surfaces retain their saved launch directory across further
 archives even when the new shell has not reported a directory. Focus, transfers
 and later shell directory changes do not mutate an existing extension context.
-See [terminal context](extensions/README.md#terminal-context).
+See [terminal context](../../docs/extensions.md#terminal-context).
 
 Extension installation writes the new approval record in private staging and
 sets its permissions to `0600` before replacing the live bundle. Publishing that
@@ -572,7 +572,7 @@ New activity replaces it; turn IDs and pending questions/approvals are never
 restored. Report expiry does not erase the saved activity. Old archives without
 status metadata still decode, and a different conversation clears the old
 summary. Initial restored states create neither attention toasts nor unseen
-completion badges. Their user-facing labels are in [Restoration](../../README.md#restoration).
+completion badges. Their user-facing labels are in [Restoration](../../docs/restoration.md).
 
 A one-shot startup request is consumed by the integrated zsh/bash/fish after its
 startup files. Claims prevent two panes reopening the same conversation. A failed

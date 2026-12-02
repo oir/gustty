@@ -1,4 +1,5 @@
 # Gustty documentation
 
-The [main Gustty README](../../README.md) covers building, configuration,
-agent sessions, restoration, utilities and the local CLI.
+The [user documentation](../../docs/README.md) covers building, configuration,
+agents, restoration, utilities and the CLI. See [Developing Gustty](HACKING.md)
+for application development and test instructions.

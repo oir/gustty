@@ -20,7 +20,7 @@ maintained older release branches or guaranteed response times.
 Native extensions run in Gustty's process with its privileges. Installation
 approval records the bundle's fingerprint, but does not sandbox its code.
 Only approve extensions you trust. See the
-[extension installation and trust model](macos/gustty/extensions/README.md#installation-names-and-updates).
+[extension installation and trust model](docs/extensions.md#installation-names-and-updates).
 
 Gustty also trusts unrestricted programs running as your macOS user. Its local
 control socket and user-owned configuration, extension and approval files do not

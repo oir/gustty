@@ -1,0 +1,22 @@
+- [Home](/ "Gustty")
+- Getting started
+  - [Build and install](getting-started.md)
+- Configuration
+  - [Overview](configuration.md)
+  - [Option reference](configuration-reference.md)
+  - [Keybindings](keybindings.md)
+- Agents
+  - [Sidebar and notifications](agents.md)
+  - [Codex](codex.md)
+  - [Claude Code](claude.md)
+  - [Restoration](restoration.md)
+  - [Integration checks](integration-health.md)
+- Reference
+  - [CLI](cli.md)
+  - [Utilities](utilities.md)
+  - [Custom harnesses](custom-agents.md)
+  - [Native extensions](extensions.md)
+- Project
+  - [Development](development.md)
+  - [Security](security.md)
+  - [GitHub](https://github.com/oir/gustty)
