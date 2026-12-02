@@ -128,24 +128,34 @@ dot; hovering or looking at an adjacent split doesn't. Starting new work also
 clears an older completion badge. Set `gustty-agent-notify-done = off` to keep
 only the sidebar indicator.
 
-Enabled events elsewhere in the active Gustty window show an in-app toast.
-Events in other windows or desktops, minimized windows, or while Gustty is
-inactive use native macOS notifications. The focused agent gets no popup. Native
-alerts show the session name and folder.
+Where an enabled alert appears depends on where the agent is:
+
+| Agent location                                                       | Alert                     |
+| -------------------------------------------------------------------- | ------------------------- |
+| Focused terminal in the active Gustty window                         | No popup                  |
+| Another terminal in the active Gustty window                         | In-app toast              |
+| Another window or desktop, a minimized window, or Gustty is inactive | Native macOS notification |
+
+Native alerts show the session name and folder.
 
 `gustty-agent-notify-needs-input` defaults to `persistent`, and
-`gustty-agent-notify-done` defaults to `temporary`. With `temporary`, an in-app
-toast lasts eight seconds. With `persistent`, it stays until you visit the agent,
-dismiss it, its status changes, or it exits. Set either policy to `off` to
-suppress that event's in-app and native notifications while keeping its sidebar
-indicators. While hooks report a known agent state, Gustty suppresses duplicate
-terminal notifications. If hooks are missing or their state becomes unknown or
-stale, the provider's terminal notifications can pass through. This fallback
+`gustty-agent-notify-done` defaults to `temporary`. Both accept these values:
+
+| Value        | Behavior                                                                                       |
+| ------------ | ---------------------------------------------------------------------------------------------- |
+| `temporary`  | Shows an in-app toast for eight seconds.                                                       |
+| `persistent` | Keeps the toast until you visit the agent, dismiss it, its status changes, or it exits.        |
+| `off`        | Suppresses the event's in-app and native notifications and sounds, keeping sidebar indicators. |
+
+Native notification timing follows macOS settings; `temporary` and `persistent`
+don't override the system notification style.
+
+While hooks report a known agent state, Gustty suppresses duplicate terminal
+notifications. If hooks are missing or their state becomes unknown or stale,
+the provider's terminal notifications can pass through. This fallback
 requires both agent notification policies to be enabled: terminal alerts don't
 identify which event they describe, so they cannot honor separate opt-outs.
 Untracked terminals and simulated agent rows keep Ghostty's terminal notification behavior.
-Native notification timing follows macOS settings; `temporary` and `persistent`
-don't override the system notification style.
 
 Repeated status reports and returning to a window won't replay an alert. An
 agent can notify again when it next enters Blocked or Done. Focusing the agent,
@@ -164,8 +174,14 @@ sidebar. Agent alerts don't add Dock badges.
 ## Sounds
 
 `gustty-agent-sound-needs-input` defaults to `default`, and
-`gustty-agent-sound-done` defaults to `tink`. Choose `default` for the macOS
-notification sound, `tink` for its named Tink sound, or `off` for silence.
+`gustty-agent-sound-done` defaults to `tink`. Both accept these values:
+
+| Value     | Sound                        |
+| --------- | ---------------------------- |
+| `default` | The macOS notification sound |
+| `tink`    | The system's Tink sound      |
+| `off`     | Silent                       |
+
 Gustty uses the Tink sound installed with macOS; it doesn't copy or redistribute
 the audio file. These choices apply to native notifications and in-app toasts.
 A toast requests sound through the system without adding a native banner or

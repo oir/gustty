@@ -315,7 +315,7 @@ No prompts, answers, tool arguments/results or screenshots enter the trace.
 curated live coverage is in `claude-hooks/validation.json`. The account-free
 regression substitutes a fake Claude while exercising the actual launcher,
 decoder and reducer, including privacy filtering and normal-exit cleanup.
-These checks do not validate the real app's restoration or notification UI,
+The headless probe does not validate the real app's restoration or notification UI,
 interruption, arbitrary parallel tools or
 automatic plain `claude` launching. The probe's restricted launch options also
 disable automatic resumption, as reported by the existing launcher.
@@ -341,7 +341,38 @@ use the provider's hook files to add hooks alongside Gustty. Claude's explicit
 `--settings` option is already excluded from tracked launches. Normal provider
 hook trust and administrative restrictions still apply.
 
-For a live desktop check, obtain permission before opening the isolated app.
+#### Live desktop check
+
+A live desktop check on December 1, 2026 passed with Claude Code 2.1.332
+and Haiku in an isolated Gustty build. It used a temporary workspace and
+the normal `claude` shell command in zsh, with project-only settings, manual
+permissions and only Bash and AskUserQuestion enabled. Xcode UI automation
+inspected the actual sidebar and toast controls while the CLI recorded status
+and focus changes.
+
+The check covered:
+
+- Automatic tracking and Working, Needs input and Done transitions from real
+  questions and a tool permission request for `/bin/sleep 3`.
+- Continued typing in another pane while a question or permission request waited,
+  with no focus change from the status update or toast.
+- Clicking a Needs input toast to return to the correct Claude pane, then
+  recovering to Working and Done after answering or approving.
+- Quiet completion in the focused pane, a Done toast and unseen marker in a
+  background pane, and clearing the marker when visiting the agent.
+- Routing Needs input and Done to the native notification client when another
+  window was active, and removing superseded and finished-session notifications.
+- Removing the row after `/exit` while the original shell still accepted input.
+
+The isolated app recorded native notification requests; this did not test macOS
+banner delivery, notification clicks or sounds. The restricted launch options
+disabled automatic restoration, so no quit/relaunch restoration was checked.
+Simultaneous live Codex/Claude sessions, interruption and arbitrary parallel
+tools were also outside this run. Local evidence is in
+`macos/build/gustty/claude-live/run-20261201-204845/summary.json`, alongside status
+and UI-control metadata and the Xcode result bundle.
+
+To repeat a live desktop check, obtain permission before opening the isolated app.
 Launch Claude through Gustty in one pane and keep typing in another. Exercise
 a tool permission, `AskUserQuestion`, reply/resumption and completion. Check one
 needs-input toast, preserved focus, quiet completion, and row removal on exit

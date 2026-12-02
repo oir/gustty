@@ -1,8 +1,5 @@
 # Claude Code
 
-> [!IMPORTANT]
-> Claude Code support is experimental. See the validation limits below.
-
 ## Launch
 
 Run Claude Code as usual in a Gustty zsh, bash or fish terminal:
@@ -25,14 +22,12 @@ with `shell-integration = none`, use the explicit launcher:
 "$GUSTTY_CLI" +gustty agents run-claude -- --model sonnet
 ```
 
-## Hooks and validation
+## Hooks
 
 The adapter supplies hooks through `--settings` for each launch. Settings files,
 authentication and permission review stay unchanged. Inspect the hooks with
 `/hooks`; if they're disabled or unavailable, the row stays Unknown. A real model
-session needs a subscription or API access. Headless tests with Claude Code
-2.1.329 have validated real hook payloads and state transitions. Live sidebar and
-notification checks are still pending.
+session needs a subscription or API access.
 
 ## Untracked commands and opt-outs
 
@@ -62,5 +57,6 @@ The adapter doesn't track startup, login or trust dialogs, MCP elicitation,
 brief-mode questions, background agents or remote sessions.
 
 Claude's own settings control its notifications. Gustty's quiet policy only
-affects notifications it creates. For account-based checks, see the
-[live-provider test instructions](https://github.com/oir/gustty/blob/main/test/gustty/README.md#live-provider-checks).
+affects notifications it creates. See the
+[test guide](https://github.com/oir/gustty/blob/main/test/gustty/README.md#claude-compatibility)
+for tested versions, coverage and remaining validation gaps.
