@@ -176,6 +176,8 @@ final class GusttyWindowsUITests: GhosttyCustomConfigCase {
         XCTAssertEqual(redone["isKey"] as? Bool, false)
         XCTAssertEqual(redone["isFullscreen"] as? Bool, false)
         XCTAssertEqual(try window(windowID)["isKey"] as? Bool, true)
+        XCTAssertEqual(try String(contentsOf: pidFile, encoding: .utf8), pid)
+        XCTAssertEqual(try agent(agentID, binary, socket)["terminalID"] as? String, original)
 
         // A background request neither deminimizes an old window nor activates the app.
         app.typeKey("m", modifierFlags: .command)

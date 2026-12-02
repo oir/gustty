@@ -72,6 +72,7 @@ final class GusttyForegroundUtilityUITests: GhosttyCustomConfigCase {
         gusttyWaitForText("UTILITY RETURNED", in: terminalText)
         XCTAssertTrue(row.wait(for: \.isSelected, toEqual: true, timeout: 5), "Back to Terminal restores the agent highlight")
         gusttyCapture(window, "foreground-03-original-shell-and-scrollback")
+        try FileManager.default.removeItem(at: result)
         app.typeText("utility_fixture session-tasks\n")
         let reopened = window.textFields["gustty-extension-tasks-draft"]
         XCTAssertTrue(reopened.waitForExistence(timeout: 10))
@@ -86,6 +87,8 @@ final class GusttyForegroundUtilityUITests: GhosttyCustomConfigCase {
         XCTAssertTrue(reopened.waitForExistence(timeout: 10), "Focusing the utility reveals it behind another pane's zoom")
         _ = try cli(["terminals", "focus", id])
         waitUntil { ((try? cli(["panes", "inspect", id]))?["pane"] as? [String: Any])?["kind"] as? String == "terminal" }
+        waitForFile(result)
+        XCTAssertEqual(try String(contentsOf: result, encoding: .utf8), "session-tasks:0:\(pid)")
         XCTAssertEqual(try fixture.pid(id), pid)
     }
 

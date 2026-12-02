@@ -10,6 +10,9 @@ final class GusttyPaneEditingUITests: GhosttyCustomConfigCase {
         }
         func layout(_ tab: String) throws -> [String: Any] { try gusttyLayout(fixture.binary, fixture.socket, tabID: tab) }
         func ids(_ tab: String) throws -> [String] { try gusttyLayoutPanes(layout(tab)).compactMap { $0["id"] as? String } }
+        func window(_ id: String) throws -> [String: Any] {
+            try XCTUnwrap((cli(["windows", "list"])["windows"] as? [[String: Any]])?.first { $0["id"] as? String == id })
+        }
         func view(_ id: String) -> XCUIElement {
             app.textViews.matching(NSPredicate(format: "value CONTAINS %@", "ID=\(id)")).firstMatch
         }
@@ -114,6 +117,60 @@ final class GusttyPaneEditingUITests: GhosttyCustomConfigCase {
         XCTAssertEqual(try fixture.pid(a), aPID)
         XCTAssertEqual(try fixture.pid(d), dPID)
         gusttyCapture(app.windows.firstMatch, "transfer-05-empty-source-window-closes")
+
+        // Cross-tab moves must preserve minimized windows, the inactive app,
+        // and an unrelated tab's pending input and geometry undo history.
+        let backgroundSource = try cli(["windows", "create", "--no-focus"])
+        let backgroundSourceTab = try XCTUnwrap(backgroundSource["tabID"] as? String)
+        let backgroundSourceWindow = try XCTUnwrap((backgroundSource["window"] as? [String: Any])?["id"] as? String)
+        let moving = try XCTUnwrap(ids(backgroundSourceTab).first)
+        let remaining = try XCTUnwrap((cli(["panes", "split-terminal", moving, "right", "--no-focus"])["pane"] as? [String: Any])?["id"] as? String)
+        let backgroundTarget = try cli(["windows", "create", "--no-focus"])
+        let backgroundTargetTab = try XCTUnwrap(backgroundTarget["tabID"] as? String)
+        let backgroundTargetWindow = try XCTUnwrap((backgroundTarget["window"] as? [String: Any])?["id"] as? String)
+        let target = try XCTUnwrap(ids(backgroundTargetTab).first)
+        for (id, pane) in [(backgroundSourceWindow, moving), (backgroundTargetWindow, target)] {
+            _ = try cli(["windows", "focus", id])
+            gusttyWaitForText("READY ID=", in: view(pane))
+            app.typeKey("m", modifierFlags: .command)
+            waitUntil { (try? window(id)["isMinimized"] as? Bool) == true }
+        }
+        let movingPID = try fixture.pid(moving)
+
+        // Complete native window/tab setup before registering the geometry edit.
+        let historyTab = try XCTUnwrap(cli(["tabs", "create", otherWindow])["tabID"] as? String)
+        let historyPane = try XCTUnwrap(ids(historyTab).first)
+        let historyInput = try XCTUnwrap((cli(["panes", "split-terminal", historyPane, "right"])["pane"] as? [String: Any])?["id"] as? String)
+        gusttyWaitForText("READY ID=", in: view(historyInput))
+        let beforeResize = try layout(historyTab)["root"] as? NSDictionary
+        _ = try cli(["panes", "resize", historyPane, "right", "20"])
+        let afterResize = try layout(historyTab)["root"] as? NSDictionary
+        XCTAssertNotEqual(afterResize, beforeResize)
+        app.typeText("unrelated-")
+
+        XCUIApplication(bundleIdentifier: "com.apple.finder").activate()
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5))
+        _ = try cli(["panes", "move", moving, target, "right"])
+        XCTAssertEqual(app.state, .runningBackground)
+        XCTAssertEqual(try window(backgroundSourceWindow)["isMinimized"] as? Bool, true)
+        XCTAssertEqual(try window(backgroundTargetWindow)["isMinimized"] as? Bool, true)
+        XCTAssertEqual(try window(otherWindow)["selectedTabID"] as? String, historyTab)
+        XCTAssertEqual(try ids(backgroundSourceTab), [remaining])
+        XCTAssertEqual(try ids(backgroundTargetTab), [target, moving])
+        XCTAssertEqual(try fixture.pid(moving), movingPID)
+
+        app.activate()
+        _ = try cli(["tabs", "focus", historyTab])
+        XCTAssertEqual(try layout(historyTab)["focusedPaneID"] as? String, historyInput)
+        app.typeText("kept\n")
+        gusttyWaitForText("ECHO: unrelated-kept", in: view(historyInput))
+        app.typeKey("z", modifierFlags: .command)
+        XCTAssertEqual(try layout(historyTab)["root"] as? NSDictionary, beforeResize)
+        app.typeKey("z", modifierFlags: [.command, .shift])
+        XCTAssertEqual(try layout(historyTab)["root"] as? NSDictionary, afterResize)
+        XCTAssertEqual(try window(backgroundSourceWindow)["isMinimized"] as? Bool, true)
+        XCTAssertEqual(try window(backgroundTargetWindow)["isMinimized"] as? Bool, true)
+        gusttyCapture(app.windows.firstMatch, "transfer-06-background-move-keeps-unrelated-undo")
     }
 
     @MainActor private func waitUntil(_ condition: @escaping () -> Bool) {
