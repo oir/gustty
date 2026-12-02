@@ -34,7 +34,6 @@ extension GusttyAgentStore {
 extension GusttyPaneRegistry {
     func execute(_ request: GusttyControlRequest) async -> GusttyControlResponse {
         await gusttyTestResponse(request) {
-            if case .close(.pane(let id)) = $0 { return closeUtility(id) }
             guard case .pane(let command) = $0 else { return .failure("unknown_command", "Expected pane command") }
             return await execute(command)
         }

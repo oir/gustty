@@ -1343,7 +1343,6 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
     }
 
     override func windowWillClose(_ notification: Notification) {
-        GusttyPaneRegistry.shared.removeAll(ownerID: gusttyTabID)
         GusttyWindowController.shared.unregister(self)
         super.windowWillClose(notification)
         cancelPendingInitialPresentation()

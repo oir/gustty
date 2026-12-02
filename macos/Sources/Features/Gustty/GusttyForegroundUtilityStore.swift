@@ -187,7 +187,7 @@ final class GusttyForegroundUtilityStore {
             self?.requestDismiss(terminal: terminal, token: token)
         }
         session.backToTerminal = backToTerminal
-        let handle = Handle(session: session, terminals: terminals, done: backToTerminal)
+        let handle = Handle(session: session, terminals: terminals)
         let run = Run(session: session, process: process, handle: handle)
         runs[terminal] = run
         panes.registerForeground(handle)
@@ -255,14 +255,11 @@ final class GusttyForegroundUtilityStore {
     private final class Handle: GusttyUtilityHandle {
         let session: GusttyForegroundUtilitySession
         let terminals: GusttyTerminalRegistry
-        let done: () -> Void
         var id: UUID { session.terminalID }
-        var ownerID: UUID { terminals.info(for: id)?.tabID ?? id }
 
-        init(session: GusttyForegroundUtilitySession, terminals: GusttyTerminalRegistry, done: @escaping () -> Void) {
+        init(session: GusttyForegroundUtilitySession, terminals: GusttyTerminalRegistry) {
             self.session = session
             self.terminals = terminals
-            self.done = done
         }
 
         var info: GusttyPaneInfo? {
@@ -272,6 +269,5 @@ final class GusttyForegroundUtilityStore {
         }
 
         func focus() async -> Bool { await session.host?.focusUtility(session) ?? false }
-        func close() -> Bool { done(); return true }
     }
 }
