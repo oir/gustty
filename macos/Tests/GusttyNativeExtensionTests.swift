@@ -17,7 +17,7 @@ struct GusttyNativeExtensionTests {
     @Test func invalidExtensionArgumentsAreRejectedAtTheWireBoundary() {
         let terminal = UUID(), token = UUID()
         for command in ["utility.inspect", "utility.inspect-load"] {
-            for name in ["../bundle", "/tmp/bundle.gustty", "tasks", "inspect", "", "Invalid Name"] {
+            for name in ["../bundle", "/tmp/bundle.gustty", "list", "inspect", "", "Invalid Name"] {
                 #expect(throws: GusttyControlResponse.Failure.self) {
                     try GusttyControlCommand.parse(.init(command: command, name: name))
                 }
@@ -49,7 +49,7 @@ struct GusttyNativeExtensionTests {
         var future = saved
         future.version = 2
         #expect(!future.isValid)
-        for name in ["../fixture", "tasks", "/tmp/fixture.gustty", ""] {
+        for name in ["../fixture", "list", "/tmp/fixture.gustty", ""] {
             #expect(!GusttyExtensionRestoration(name: name, identifier: saved.identifier, state: state).isValid)
         }
         for payload in [Data("[]".utf8), Data("broken".utf8), Data([0xff]),

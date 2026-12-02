@@ -87,7 +87,7 @@ struct GusttyKeybindingTests {
         var bindings = GusttyKeybindings()
         #expect(bindings.apply(value: "ctrl+j=extension:sample:add_task") == nil)
         for action in ["extension", "extension:sample", "extension::add", "extension:sample:",
-                       "extension:sample:add:extra", "extension:../sample:add", "extension:tasks:add",
+                       "extension:sample:add:extra", "extension:../sample:add", "extension:list:add",
                        "extension:Sample:add", "extension:sample:bad id", "extension:sample:1bad",
                        "extension:sample:" + String(repeating: "a", count: 65)] {
             #expect(bindings.apply(value: "ctrl+j=" + action) != nil)

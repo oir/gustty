@@ -120,9 +120,6 @@ final class GusttyWindowController: ObservableObject {
     private func focus(_ controller: TerminalController) async -> Bool {
         guard let window = controller.window, window.contentView != nil else { return false }
         if window.isMiniaturized { window.deminiaturize(nil) }
-        if let layout = controller.gusttyLayout, let id = layout.focusedID ?? layout.tree.first?.id {
-            return await layout.focus(id)
-        }
         guard let surface = controller.focusedSurface ?? controller.surfaceTree.first else { return false }
         return await GusttySurfaceHandle(surface: surface, controller: controller).focus()
     }
@@ -188,7 +185,7 @@ final class GusttyWindowController: ObservableObject {
                     base = Ghostty.SurfaceConfiguration(from: ghostty_surface_inherited_config(surface, GHOSTTY_SURFACE_CONTEXT_TAB))
                 }
                 guard let created = TerminalController.newTab(ghostty, from: parent, withBaseConfig: base,
-                                                               utility: command.utility?.makePane(), focusNewTab: command.focusesTarget) else {
+                                                               focusNewTab: command.focusesTarget) else {
                     return .failure("create_failed", "The native tab could not be created")
                 }
                 target = created
@@ -208,9 +205,7 @@ final class GusttyWindowController: ObservableObject {
         refresh()
         if command.focusesTarget, focusError == nil { GusttyTerminalRegistry.shared.focusChanges.send() }
         let tab = tabs.first { $0.id == target.gusttyTabID }
-        let utilityID = command.utility == nil ? nil : target.gusttyLayout?.focusedID
-        let pane = utilityID.flatMap { GusttyPaneRegistry.shared.utilities[$0]?.info }
         return .init(ok: focusError == nil, error: focusError,
-                     window: windows.first { $0.id == tab?.windowID }, tab: tab, tabID: target.gusttyTabID, pane: pane)
+                     window: windows.first { $0.id == tab?.windowID }, tab: tab, tabID: target.gusttyTabID)
     }
 }

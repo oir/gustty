@@ -11,7 +11,7 @@ struct GusttyForegroundUtilityTests {
             let response = try GusttyForegroundUtilityCLI.pollStatus(pause: { pauses += 1 }, request: {
                 attempts += 1
                 if attempts < 3 { throw GusttyControlSocket.SocketError(message: "Connection dropped") }
-                return .init(ok: true, utilitySession: .init(id: token, terminalID: terminal, kind: .tasks, isActive: active))
+                return .init(ok: true, utilitySession: .init(id: token, terminalID: terminal, kind: .nativeExtension, isActive: active))
             })
             #expect(response.utilitySession?.isActive == active && response.utilitySession?.id == token)
             #expect(attempts == 3 && pauses == 2)
@@ -88,19 +88,26 @@ struct GusttyForegroundUtilityTests {
         func focus() async -> Bool { true }
     }
 
+    private func fixtureStore(terminals: GusttyTerminalRegistry, panes: GusttyPaneRegistry, host: Host) throws -> GusttyForegroundUtilityStore {
+        let module = try GusttyNativeExtension(name: "fixture", bundle: .main,
+                                              instance: RestorationFixtureExtension(), fingerprint: "fixture")
+        return GusttyForegroundUtilityStore(terminals: terminals, panes: panes,
+            loadExtension: { _, _ in module }, resolve: { _ in host })
+    }
+
     @Test func foregroundUtilityKeepsOnePaneAndRestoresOriginalTerminal() async throws {
         let terminals = GusttyTerminalRegistry(), host = Host(), terminal = Terminal()
         let panes = GusttyPaneRegistry(terminals: terminals)
         terminals.register(terminal)
-        let store = GusttyForegroundUtilityStore(terminals: terminals, panes: panes) { $0 == terminal.id ? host : nil }
+        let store = try fixtureStore(terminals: terminals, panes: panes, host: host)
         let token = UUID()
-        let opened = store.execute(.open(terminal: terminal.id, kind: .tasks, process: getpid(), token: token))
+        let opened = store.execute(.openNamed(terminal: terminal.id, name: "fixture", process: getpid(), token: token))
         #expect(opened.ok && opened.utilitySession?.isActive == true)
         #expect(host.gusttyForegroundUtility?.pane.id == terminal.id)
         let listed = await panes.execute(.list)
-        #expect(listed.panes?.count == 1 && listed.panes?.first?.kind == .tasks)
+        #expect(listed.panes?.count == 1 && listed.panes?.first?.kind == .nativeExtension)
         #expect(terminals.info(for: terminal.id)?.title == "Original shell")
-        #expect(store.execute(.open(terminal: terminal.id, kind: .agenda, process: getpid(), token: UUID())).error?.code == "utility_running")
+        #expect(store.execute(.openNamed(terminal: terminal.id, name: "fixture", process: getpid(), token: UUID())).error?.code == "utility_running")
         store.dismiss(terminal: terminal.id, token: UUID(), restoreFocus: true)
         #expect(host.gusttyForegroundUtility != nil, "A stale client must not dismiss a newer run")
         host.gusttyForegroundUtility?.backToTerminal?()
@@ -111,15 +118,14 @@ struct GusttyForegroundUtilityTests {
         #expect(terminals.isAlive(terminal.id))
     }
 
-    @Test func foregroundAgendaUsesExistingCommandsAndFollowsTerminalOwnership() async throws {
+    @Test func foregroundExtensionFollowsTerminalOwnership() async throws {
         let terminals = GusttyTerminalRegistry(), host = Host(), terminal = Terminal()
         let panes = GusttyPaneRegistry(terminals: terminals)
         terminals.register(terminal)
-        let store = GusttyForegroundUtilityStore(terminals: terminals, panes: panes) { _ in host }
+        let store = try fixtureStore(terminals: terminals, panes: panes, host: host)
         let token = UUID()
-        #expect(store.execute(.open(terminal: terminal.id, kind: .agenda, process: getpid(), token: token)).ok)
+        #expect(store.execute(.openNamed(terminal: terminal.id, name: "fixture", process: getpid(), token: token)).ok)
         defer { store.dismiss(terminal: terminal.id, token: token, restoreFocus: false) }
-        #expect(await panes.executeAgenda(.inspect(terminal.id)).ok)
         let oldOwner = terminal.ownerID
         terminal.ownerID = UUID()
         terminals.register(terminal)
@@ -133,13 +139,13 @@ struct GusttyForegroundUtilityTests {
         #expect(host.gusttyForegroundUtility == nil)
     }
 
-    @Test func invalidTargetsAndExitedProcessesNeverPresentUtility() {
+    @Test func invalidTargetsAndExitedProcessesNeverPresentUtility() throws {
         let terminals = GusttyTerminalRegistry(), terminal = Terminal(), host = Host()
         let panes = GusttyPaneRegistry(terminals: terminals)
-        let store = GusttyForegroundUtilityStore(terminals: terminals, panes: panes) { _ in host }
-        #expect(store.execute(.open(terminal: terminal.id, kind: .tasks, process: getpid(), token: UUID())).error?.code == "terminal_not_found")
+        let store = try fixtureStore(terminals: terminals, panes: panes, host: host)
+        #expect(store.execute(.openNamed(terminal: terminal.id, name: "fixture", process: getpid(), token: UUID())).error?.code == "terminal_not_found")
         terminals.register(terminal)
-        #expect(store.execute(.open(terminal: terminal.id, kind: .tasks, process: -1, token: UUID())).error?.code == "process_not_found")
+        #expect(store.execute(.openNamed(terminal: terminal.id, name: "fixture", process: -1, token: UUID())).error?.code == "process_not_found")
         #expect(host.gusttyForegroundUtility == nil)
     }
 
@@ -147,13 +153,13 @@ struct GusttyForegroundUtilityTests {
         let terminals = GusttyTerminalRegistry(), terminal = Terminal(), host = Host()
         let panes = GusttyPaneRegistry(terminals: terminals)
         terminals.register(terminal)
-        let store = GusttyForegroundUtilityStore(terminals: terminals, panes: panes) { _ in host }
+        let store = try fixtureStore(terminals: terminals, panes: panes, host: host)
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sleep")
         process.arguments = ["30"]
         try process.run()
         defer { if process.isRunning { process.terminate() }; process.waitUntilExit() }
-        #expect(store.execute(.open(terminal: terminal.id, kind: .tasks, process: process.processIdentifier, token: UUID())).ok)
+        #expect(store.execute(.openNamed(terminal: terminal.id, name: "fixture", process: process.processIdentifier, token: UUID())).ok)
         process.terminate()
         for _ in 0..<200 where host.gusttyForegroundUtility != nil { try await Task.sleep(for: .milliseconds(10)) }
         #expect(host.gusttyForegroundUtility == nil)
@@ -170,16 +176,16 @@ struct GusttyForegroundUtilityTests {
             loads.append(name)
             throw GusttyNativeExtensionError(code: "fixture_load", message: "Fixture does not execute native code")
         }, resolve: { _ in host })
-        #expect(store.execute(.list).utilities?.map(\.name) == ["agenda", "tasks", "work"])
+        #expect(store.execute(.list).utilities?.map(\.name) == ["work"])
         #expect(loads.isEmpty)
         let token = UUID()
         #expect(store.execute(.openNamed(terminal: terminal.id, name: "work", process: getpid(), token: token)).error?.code == "fixture_load")
         #expect(loads == ["work"])
         #expect(host.gusttyForegroundUtility == nil)
         names = []
-        #expect(store.execute(.list).utilities?.map(\.name) == ["agenda", "tasks"])
-        #expect(store.execute(.openNamed(terminal: terminal.id, name: "tasks", process: getpid(), token: token)).ok)
-        #expect(loads == ["work"])
+        #expect(store.execute(.list).utilities?.map(\.name) == [])
+        #expect(store.execute(.openNamed(terminal: terminal.id, name: "tasks", process: getpid(), token: token)).error?.code == "fixture_load")
+        #expect(loads == ["work", "tasks"])
         store.dismiss(terminal: terminal.id, token: token, restoreFocus: false)
     }
 
@@ -199,7 +205,7 @@ struct GusttyForegroundUtilityTests {
                                                 state: Data(#"{"version":1,"draft":"Keep me"}"#.utf8))
         #expect(try store.restore(saved, terminal: terminal.id))
         let session = try #require(host.gusttyForegroundUtility)
-        #expect((session.pane as? GusttyNativeExtensionPane)?.restorationState?.state == saved.state)
+        #expect(session.pane.restorationState?.state == saved.state)
         #expect(await panes.execute(.inspect(terminal.id)).pane?.kind == .nativeExtension)
         #expect(await session.host?.focusUtility(session) == true)
         #expect(store.execute(.invoke(pane: terminal.id, json: "{}")).ok)
@@ -275,7 +281,7 @@ struct GusttyForegroundUtilityTests {
         #expect(instance.themeUpdates.count == 1, "An unrelated configuration reload must not announce identical colors")
         second.updateTheme(updated)
         #expect(instance.themeUpdates.last?.0 === instance.views[1])
-        #expect((second.pane as? GusttyNativeExtensionPane)?.restorationState?.state == state)
+        #expect(second.pane.restorationState?.state == state)
         let paletteOnly = GusttyTheme(background: .white, foreground: .black)
         second.updateTheme(paletteOnly)
         #expect(instance.themeUpdates.count == 3 && instance.contexts[1].theme === paletteOnly)

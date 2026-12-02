@@ -262,11 +262,12 @@ struct GusttyExtensionInstallationTests {
         #expect(throws: (any Error).self) { try fixture.store.prepare(fixture.source) }
     }
 
-    @Test func namespaceRejectsBuiltinsTraversalAndDuplicateIdentifiers() throws {
+    @Test func namespaceRejectsCommandsTraversalAndDuplicateIdentifiers() throws {
         for name in ["../outside", "Upper", "two words", "-flag", "", "work\n", String(repeating: "a", count: 65)] {
             #expect(!GusttyExtensionName.isValid(name))
         }
-        for name in ["tasks", "agenda", "invoke", "list"] { #expect(GusttyExtensionName.isReserved(name)) }
+        for name in ["tasks", "agenda"] { #expect(!GusttyExtensionName.isReserved(name)) }
+        for name in ["inspect", "invoke", "list"] { #expect(GusttyExtensionName.isReserved(name)) }
         let fixture = try Fixture()
         let first = try fixture.store.prepare(fixture.source)
         defer { first.discard() }

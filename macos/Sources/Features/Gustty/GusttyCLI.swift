@@ -13,24 +13,15 @@ enum GusttyCLI {
            gustty +gustty [--socket PATH] tabs create WINDOW_UUID [--directory PATH] [--no-focus]
            gustty +gustty [--socket PATH] panes list
            gustty +gustty [--socket PATH] panes inspect|focus|close|zoom|equalize PANE_UUID
-           gustty +gustty [--socket PATH] panes add-agenda|add-tasks WINDOW_UUID
-           gustty +gustty [--socket PATH] panes split-agenda|split-tasks|split-terminal PANE_UUID left|right|up|down
+           gustty +gustty [--socket PATH] panes split-terminal PANE_UUID left|right|up|down
            gustty +gustty [--socket PATH] panes split-terminal PANE_UUID left|right|up|down --no-focus
            gustty +gustty [--socket PATH] panes resize PANE_UUID left|right|up|down AMOUNT
            gustty +gustty [--socket PATH] panes swap PANE_UUID OTHER_PANE_UUID
            gustty +gustty [--socket PATH] panes move PANE_UUID TARGET_PANE_UUID left|right|up|down
-           gustty +gustty [--socket PATH] tasks list
-           gustty +gustty [--socket PATH] tasks add TITLE
-           gustty +gustty [--socket PATH] tasks complete|reopen TASK_UUID
-           gustty +gustty [--socket PATH] utility tasks|agenda
            gustty +gustty [--socket PATH] utility NAME
            gustty +gustty [--socket PATH] utility list
            gustty +gustty [--socket PATH] utility inspect NAME [--load]
            gustty +gustty [--socket PATH] utility invoke PANE_UUID JSON
-           gustty +gustty [--socket PATH] agenda list [YYYY-MM-DD]
-           gustty +gustty [--socket PATH] agenda inspect PANE_UUID
-           gustty +gustty [--socket PATH] agenda date PANE_UUID YYYY-MM-DD
-           gustty +gustty [--socket PATH] agenda open PANE_UUID EVENT_UUID
            gustty +gustty [--socket PATH] agents list
            gustty +gustty [--socket PATH] agents add-fixture TERMINAL_UUID NAME
            gustty +gustty [--socket PATH] agents inspect|focus|remove AGENT_UUID
@@ -111,38 +102,16 @@ enum GusttyCLI {
             if command == "list", args.count == 2 {
                 return .init(path: path, request: .init(command: "panes.list"))
             }
-            if GusttyUtilityKind.addCommand("panes.\(command)") != nil, args.count == 3, let id = UUID(uuidString: args[2]) {
-                return .init(path: path, request: .init(command: "panes.\(command)", windowID: id))
-            }
             if ["inspect", "focus", "close", "zoom", "equalize"].contains(command), args.count == 3, let id = UUID(uuidString: args[2]) {
                 return .init(path: path, request: .init(command: "panes.\(command)", paneID: id))
             }
             let noFocus = command == "split-terminal" && args.count == 5 && args[4] == "--no-focus"
-            if GusttyUtilityKind.splitCommand("panes.\(command)") != nil || command == "split-terminal", args.count == 4 || noFocus,
+            if command == "split-terminal", args.count == 4 || noFocus,
                let id = UUID(uuidString: args[2]), ["left", "right", "up", "down"].contains(args[3]) {
                 // A distinct wire command makes older apps reject this operation
                 // instead of silently ignoring a new optional focus argument.
                 let operation = noFocus ? "panes.split-terminal-no-focus" : "panes.\(command)"
                 return .init(path: path, request: .init(command: operation, paneID: id, direction: args[3]))
-            }
-        case "tasks":
-            if command == "list", args.count == 2 { return .init(path: path, request: .init(command: "tasks.list")) }
-            if command == "add", args.count == 3 { return .init(path: path, request: .init(command: "tasks.add", name: args[2])) }
-            if ["complete", "reopen"].contains(command), args.count == 3, let id = UUID(uuidString: args[2]) {
-                return .init(path: path, request: .init(command: "tasks.\(command)", taskID: id))
-            }
-        case "agenda":
-            if command == "list", args.count == 2 || args.count == 3 {
-                return .init(path: path, request: .init(command: "agenda.list", date: args.count == 3 ? args[2] : nil))
-            }
-            if command == "inspect", args.count == 3, let id = UUID(uuidString: args[2]) {
-                return .init(path: path, request: .init(command: "agenda.inspect", paneID: id))
-            }
-            if command == "date", args.count == 4, let id = UUID(uuidString: args[2]) {
-                return .init(path: path, request: .init(command: "agenda.date", paneID: id, date: args[3]))
-            }
-            if command == "open", args.count == 4, let id = UUID(uuidString: args[2]), let eventID = UUID(uuidString: args[3]) {
-                return .init(path: path, request: .init(command: "agenda.open", paneID: id, eventID: eventID))
             }
         case "agents":
             if command == "list", args.count == 2 {

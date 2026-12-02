@@ -53,7 +53,7 @@ enum GusttyPaneEditing {
     static func execute(_ command: GusttyControlCommand.Edit) async -> GusttyControlResponse {
         func owner(_ id: UUID) -> TerminalController? {
             return TerminalController.all.first {
-                $0.window?.contentView != nil && ($0.gusttyLayout?.pane(id) != nil || $0.surfaceTree.find(id: id) != nil)
+                $0.window?.contentView != nil && $0.surfaceTree.find(id: id) != nil
             }
         }
         guard let controller = owner(command.paneID) else { return .failure("pane_not_found", "No live source pane with that ID") }
@@ -75,15 +75,9 @@ enum GusttyPaneEditing {
         let action = command.actionName
         do {
             try withUndoGroup(controller.undoManager) {
-                if let layout = controller.gusttyLayout {
-                    let size = layout.tree.viewBounds { ($0.terminal?.bounds ?? $0.utility?.bounds ?? .zero).size }
-                    let tree = try applying(command, to: layout.tree, bounds: CGRect(origin: .zero, size: size))
-                    layout.replaceForEditing(tree, action: action)
-                } else {
-                    let tree = try applying(command, to: controller.surfaceTree,
-                                           bounds: CGRect(origin: .zero, size: controller.surfaceTree.viewBounds()))
-                    controller.replaceSurfaceTree(tree, undoAction: action)
-                }
+                let tree = try applying(command, to: controller.surfaceTree,
+                                       bounds: CGRect(origin: .zero, size: controller.surfaceTree.viewBounds()))
+                controller.replaceSurfaceTree(tree, undoAction: action)
             }
         } catch {
             return .failure("layout_edit_failed", "No divider in that direction, or the pane layout is unavailable")

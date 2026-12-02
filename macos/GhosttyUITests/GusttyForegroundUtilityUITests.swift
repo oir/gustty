@@ -5,6 +5,7 @@ final class GusttyForegroundUtilityUITests: GhosttyCustomConfigCase {
     @MainActor
     func testForegroundCommandsPreserveShellLayoutAndNativeEditors() throws {
         let fixture = try foregroundFixture()
+        try installExtension(fixture)
         let app = fixture.app, window = app.windows.firstMatch
         func cli(_ args: [String]) throws -> [String: Any] { try gusttyCLI(fixture.binary, fixture.socket, args) }
         app.typeKey("d", modifierFlags: .command)
@@ -17,8 +18,8 @@ final class GusttyForegroundUtilityUITests: GhosttyCustomConfigCase {
         let agentID = try XCTUnwrap(agent["id"] as? String)
         let row = window.buttons["gustty-agent-\(agentID)"]
         XCTAssertTrue(row.wait(for: \.isSelected, toEqual: true, timeout: 5))
-        app.typeText("printf 'BEFORE UTILITY\\n'\nutility_fixture tasks\n")
-        let draft = window.textFields["gustty-tasks-draft"]
+        app.typeText("printf 'BEFORE UTILITY\\n'\nutility_fixture session-tasks\n")
+        let draft = window.textFields["gustty-extension-tasks-draft"]
         let opened = draft.waitForExistence(timeout: 10)
         if !opened {
             gusttyCapture(window, "foreground-launch-failure")
@@ -34,7 +35,7 @@ final class GusttyForegroundUtilityUITests: GhosttyCustomConfigCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: result.path), "The foreground command must still be waiting")
         let during = try XCTUnwrap(cli(["panes", "list"])["panes"] as? [[String: Any]])
         XCTAssertEqual(during.count, 2)
-        XCTAssertEqual(during.first { $0["id"] as? String == id }?["kind"] as? String, "tasks")
+        XCTAssertEqual(during.first { $0["id"] as? String == id }?["kind"] as? String, "extension")
         XCTAssertEqual(Set(try terminalList(fixture).compactMap { $0["id"] as? String }), Set(original.compactMap { $0["id"] as? String }))
         gusttyCapture(window, "foreground-01-tasks-in-terminal-split")
         draft.click()
@@ -43,43 +44,55 @@ final class GusttyForegroundUtilityUITests: GhosttyCustomConfigCase {
         app.typeText(" retained")
         XCTAssertEqual(draft.value as? String, "Draft retained")
         XCTAssertFalse(row.isSelected, "A native field editor belongs to the utility")
+        // Background native window/tab creation must preserve the extension's field editor.
+        let background = try cli(["windows", "create", "--no-focus"])
+        app.typeText(" window")
+        XCTAssertEqual(draft.value as? String, "Draft retained window")
+        let windowID = try XCTUnwrap(terminal["windowID"] as? String)
+        let backgroundTab = try cli(["tabs", "create", windowID, "--no-focus"])
+        app.typeText(" tab")
+        XCTAssertEqual(draft.value as? String, "Draft retained window tab")
+        _ = try cli(["tabs", "close", XCTUnwrap(backgroundTab["tabID"] as? String)])
+        _ = try cli(["windows", "close", XCTUnwrap((background["window"] as? [String: Any])?["id"] as? String)])
         app.typeKey("t", modifierFlags: .command)
         gusttyWaitForText("SHELL READY", in: app.windows.firstMatch.textViews.firstMatch)
         _ = try cli(["tabs", "focus", tab])
         XCTAssertTrue(draft.waitForExistence(timeout: 10))
         app.typeText(" after tab")
-        XCTAssertEqual(draft.value as? String, "Draft retained after tab")
+        XCTAssertEqual(draft.value as? String, "Draft retained window tab after tab")
         gusttyCapture(window, "foreground-02-editor-after-native-tab-switch")
+        let tasks = try XCTUnwrap(cli(["utility", "invoke", id, #"{"action":"list"}"#])["tasks"] as? [[String: Any]])
+        XCTAssertTrue(tasks.contains { $0["title"] as? String == "Shared task" })
+        _ = try cli(["utility", "invoke", id, #"{"action":"set-draft","draft":""}"#])
         window.buttons["gustty-utility-back"].click()
         waitForFile(result)
-        XCTAssertEqual(try String(contentsOf: result, encoding: .utf8), "tasks:0:\(pid)")
+        XCTAssertEqual(try String(contentsOf: result, encoding: .utf8), "session-tasks:0:\(pid)")
         XCTAssertEqual(try fixture.pid(id), pid)
         let terminalText = window.textViews.matching(NSPredicate(format: "value CONTAINS %@", "BEFORE UTILITY")).firstMatch
         gusttyWaitForText("UTILITY RETURNED", in: terminalText)
         XCTAssertTrue(row.wait(for: \.isSelected, toEqual: true, timeout: 5), "Back to Terminal restores the agent highlight")
-        let tasks = try XCTUnwrap(cli(["tasks", "list"])["tasks"] as? [[String: Any]])
-        XCTAssertTrue(tasks.contains { $0["title"] as? String == "Shared task" })
         gusttyCapture(window, "foreground-03-original-shell-and-scrollback")
-        app.typeText("utility_fixture agenda\n")
-        let agenda = window.staticTexts["gustty-agenda-heading"]
-        XCTAssertTrue(agenda.waitForExistence(timeout: 10))
-        XCTAssertTrue(try cli(["agenda", "inspect", id])["ok"] as? Bool == true)
+        app.typeText("utility_fixture session-tasks\n")
+        let reopened = window.textFields["gustty-extension-tasks-draft"]
+        XCTAssertTrue(reopened.waitForExistence(timeout: 10))
+        XCTAssertTrue(try cli(["utility", "invoke", id, #"{"action":"list"}"#])["ok"] as? Bool == true)
         app.typeKey("d", modifierFlags: .command)
         waitUntil { (try? self.terminalList(fixture).count) == original.count + 2 }
-        XCTAssertTrue(agenda.exists, "Splitting from a utility must keep that utility alive")
-        gusttyCapture(window, "foreground-04-agenda-and-new-shell")
+        XCTAssertTrue(reopened.exists, "Splitting from a utility must keep that utility alive")
+        gusttyCapture(window, "foreground-04-extension-and-new-shell")
         let split = try XCTUnwrap(terminalList(fixture).first { $0["isFocused"] as? Bool == true }?["id"] as? String)
         _ = try cli(["panes", "zoom", split])
         _ = try cli(["panes", "focus", id])
-        XCTAssertTrue(agenda.waitForExistence(timeout: 10), "Focusing the utility reveals it behind another pane's zoom")
+        XCTAssertTrue(reopened.waitForExistence(timeout: 10), "Focusing the utility reveals it behind another pane's zoom")
         _ = try cli(["terminals", "focus", id])
-        waitUntil { (try? String(contentsOf: result, encoding: .utf8)) == "agenda:0:\(pid)" }
+        waitUntil { ((try? cli(["panes", "inspect", id]))?["pane"] as? [String: Any])?["kind"] as? String == "terminal" }
         XCTAssertEqual(try fixture.pid(id), pid)
     }
 
     @MainActor
     func testForegroundUtilityFollowsMovesAndEndsWhenPaneCloses() throws {
         let fixture = try foregroundFixture()
+        try installExtension(fixture)
         let app = fixture.app
         func cli(_ args: [String]) throws -> [String: Any] { try gusttyCLI(fixture.binary, fixture.socket, args) }
         let original = try XCTUnwrap(terminalList(fixture).first)
@@ -88,29 +101,30 @@ final class GusttyForegroundUtilityUITests: GhosttyCustomConfigCase {
         let created = try cli(["windows", "create", "--no-focus"])
         let targetTab = try XCTUnwrap(created["tabID"] as? String)
         let target = try XCTUnwrap(terminalList(fixture).first { $0["tabID"] as? String == targetTab }?["id"] as? String)
-        app.typeText("utility_fixture tasks\n")
-        let source = app.windows.containing(.textField, identifier: "gustty-tasks-draft").firstMatch
-        let draft = source.textFields["gustty-tasks-draft"]
+        app.typeText("utility_fixture session-tasks\n")
+        let source = app.windows.containing(.textField, identifier: "gustty-extension-tasks-draft").firstMatch
+        let draft = source.textFields["gustty-extension-tasks-draft"]
         XCTAssertTrue(draft.waitForExistence(timeout: 10))
         draft.click()
         app.typeText("Moving draft")
         gusttyCapture(source, "foreground-move-01-original-utility")
         _ = try cli(["panes", "move", id, target, "right"])
         let destination = app.windows.firstMatch
-        let moved = destination.textFields["gustty-tasks-draft"]
+        let moved = destination.textFields["gustty-extension-tasks-draft"]
         XCTAssertTrue(moved.waitForExistence(timeout: 10))
         app.typeText(" intact")
         XCTAssertEqual(moved.value as? String, "Moving draft intact")
         XCTAssertEqual(try fixture.pid(id), pid)
         XCTAssertEqual(try terminalList(fixture).first { $0["id"] as? String == id }?["tabID"] as? String, targetTab)
         gusttyCapture(destination, "foreground-move-02-editor-in-destination")
+        _ = try cli(["utility", "invoke", id, #"{"action":"set-draft","draft":""}"#])
         destination.buttons["gustty-utility-back"].click()
         let result = fixture.runtime.appendingPathComponent(id + ".result")
         waitForFile(result)
-        XCTAssertEqual(try String(contentsOf: result, encoding: .utf8), "tasks:0:\(pid)")
+        XCTAssertEqual(try String(contentsOf: result, encoding: .utf8), "session-tasks:0:\(pid)")
         gusttyCapture(destination, "foreground-move-03-original-shell-returned")
-        app.typeText("utility_fixture agenda\n")
-        XCTAssertTrue(destination.staticTexts["gustty-agenda-heading"].waitForExistence(timeout: 10))
+        app.typeText("utility_fixture session-tasks\n")
+        XCTAssertTrue(destination.textFields["gustty-extension-tasks-draft"].waitForExistence(timeout: 10))
         _ = try cli(["panes", "close", id])
         waitUntil { (try? self.terminalList(fixture).contains { $0["id"] as? String == id }) == false }
         XCTAssertEqual(try terminalList(fixture).map { $0["id"] as? String }, [target])
@@ -402,13 +416,13 @@ final class GusttyForegroundUtilityUITests: GhosttyCustomConfigCase {
         waitForFile(fixture.runtime.appendingPathComponent(second + ".native-result"))
         XCTAssertFalse(drafts.firstMatch.exists)
         XCTAssertEqual(try fixture.pid(second), secondPID)
-        app.typeText("utility_fixture tasks\n")
-        let builtInDraft = window.textFields["gustty-tasks-draft"]
-        XCTAssertTrue(builtInDraft.waitForExistence(timeout: 10))
-        builtInDraft.click()
+        app.typeText("utility_fixture session-tasks\n")
+        let reopenedDraft = window.textFields["gustty-extension-tasks-draft"]
+        XCTAssertTrue(reopenedDraft.waitForExistence(timeout: 10))
+        reopenedDraft.click()
         app.typeKey(.return, modifierFlags: [.command, .shift])
         waitForFile(fixture.runtime.appendingPathComponent(second + ".result"))
-        XCTAssertFalse(builtInDraft.exists)
+        XCTAssertFalse(reopenedDraft.exists)
         XCTAssertEqual(try fixture.pid(second), secondPID)
         gusttyCapture(window, "extension-actions-05-return-callback-and-universal-shortcut")
     }
@@ -421,14 +435,14 @@ final class GusttyForegroundUtilityUITests: GhosttyCustomConfigCase {
             let response = try gusttyCLI(fixture.binary, fixture.socket, ["utility", "list"])
             return try XCTUnwrap(response["utilities"] as? [[String: Any]]).compactMap { $0["name"] as? String }
         }
-        XCTAssertEqual(try names(), ["agenda", "tasks"])
+        XCTAssertEqual(try names(), [])
         app.typeText("native_utility_fixture\n")
         gusttyWaitForText("Install session-tasks", in: window.textViews.firstMatch)
         try installExtension(fixture, approve: false)
-        XCTAssertEqual(try names(), ["agenda", "tasks"])
+        XCTAssertEqual(try names(), [])
         gusttyCapture(window, "extension-install-01-cancelled-without-approval")
         try installExtension(fixture)
-        XCTAssertEqual(try names(), ["agenda", "tasks", "session-tasks"])
+        XCTAssertEqual(try names(), ["session-tasks"])
         app.typeText("native_utility_fixture\n")
         let draft = window.textFields["gustty-extension-tasks-draft"]
         XCTAssertTrue(draft.waitForExistence(timeout: 10))

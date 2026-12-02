@@ -22,8 +22,8 @@ struct GusttyPaneRegistryTests {
 
         var info: GusttyPaneInfo? {
             guard live, attached else { return nil }
-            return .init(id: id, tabID: ownerID, windowID: windowID, kind: .agenda,
-                         title: "Agenda", isFocused: focused)
+            return .init(id: id, tabID: ownerID, windowID: windowID, kind: .nativeExtension,
+                         title: "Extension", isFocused: focused)
         }
         func focus() async -> Bool {
             focusCount += 1
@@ -54,7 +54,7 @@ struct GusttyPaneRegistryTests {
         let before = await terminals.execute(.init(command: "list"))
         let listed = await panes.execute(.init(command: "panes.list"))
         #expect(Set(try #require(listed.panes).map(\.id)) == [terminal.id, utility.id])
-        for (id, kind) in [(terminal.id, GusttyPaneInfo.Kind.terminal), (utility.id, .agenda)] {
+        for (id, kind) in [(terminal.id, GusttyPaneInfo.Kind.terminal), (utility.id, .nativeExtension)] {
             let info = await panes.execute(.init(command: "panes.inspect", paneID: id))
             #expect(info.pane?.kind == kind)
             #expect(info.pane?.isFocused == false)
@@ -169,8 +169,6 @@ struct GusttyPaneRegistryTests {
             #expect(invocation.request.command == "panes.\(command)")
             #expect(invocation.request.paneID == id && invocation.request.terminalID == nil)
         }
-        let create = try GusttyCLI.parse(["panes", "add-agenda", id.uuidString], environment: [:])
-        #expect(create.request.windowID == id && create.request.paneID == nil)
         for args in [["panes", "focus"], ["panes", "list", "extra"], ["panes", "close", "bad"],
                      ["panes", "add-agenda"], ["panes", "add-agenda", "bad"], ["panes", "split", id.uuidString]] {
             #expect(throws: (any Error).self) { try GusttyCLI.parse(args, environment: [:]) }
@@ -188,7 +186,7 @@ struct GusttyPaneRegistryTests {
 
     @Test func layoutCommandsRequireExplicitIdentityAndSplitDirection() throws {
         let id = UUID()
-        for command in ["split-agenda", "split-terminal"] {
+        for command in ["split-terminal"] {
             for direction in ["left", "right", "up", "down"] {
                 let parsed = try GusttyCLI.parse(["panes", command, id.uuidString, direction], environment: [:]).request
                 #expect(parsed.paneID == id && parsed.direction == direction)
@@ -209,11 +207,11 @@ struct GusttyPaneRegistryTests {
     @Test func malformedLayoutRequestsAndForeignDirectionAreRejected() async {
         let id = UUID()
         for request in [GusttyControlRequest(version: 2, command: "panes.zoom", paneID: id),
-                        .init(command: "panes.zoom"), .init(command: "panes.split-agenda", paneID: id),
-                        .init(command: "panes.split-agenda", paneID: id, direction: "sideways"),
+                        .init(command: "panes.zoom"), .init(command: "panes.split-terminal", paneID: id),
+                        .init(command: "panes.split-terminal", paneID: id, direction: "sideways"),
                         .init(command: "panes.zoom", paneID: id, direction: "right"),
                         .init(command: "panes.equalize", windowID: UUID(), paneID: id),
-                        .init(command: "panes.split-agenda", terminalID: UUID(), paneID: id, direction: "right")] {
+                        .init(command: "panes.split-terminal", terminalID: UUID(), paneID: id, direction: "right")] {
             #expect(gusttyValidationFailure(request)?.ok == false)
         }
         let terminals = GusttyTerminalRegistry()

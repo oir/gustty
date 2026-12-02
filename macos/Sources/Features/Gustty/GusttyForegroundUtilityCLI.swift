@@ -59,9 +59,6 @@ enum GusttyForegroundUtilityCLI {
               !["list", "invoke"].contains(args[1]) else {
             return fail("Use utility NAME, utility list, utility inspect NAME [--load], or utility invoke PANE_UUID JSON", status: 2)
         }
-        let builtin = GusttyUtilityKind(rawValue: args[1]).flatMap { GusttyUtilityKind.builtins.contains($0) ? $0 : nil }
-        let kind = builtin ?? .nativeExtension
-        let name = builtin == nil ? args[1] : nil
         guard let terminal = environment["GUSTTY_TERMINAL_ID"].flatMap(UUID.init(uuidString:)),
               isatty(STDIN_FILENO) == 1, isatty(STDOUT_FILENO) == 1,
               tcgetpgrp(STDIN_FILENO) == getpgrp() else {
@@ -69,14 +66,13 @@ enum GusttyForegroundUtilityCLI {
         }
         let token = UUID()
         do {
-            let command = name == nil ? "utility.open-\(kind.rawValue)" : "utility.open-named"
             var response = try GusttyControlSocket.request(
-                .init(command: command, terminalID: terminal, name: name, processID: getpid(),
+                .init(command: "utility.open-named", terminalID: terminal, name: args[1], processID: getpid(),
                       utilityToken: token), path: path)
             while true {
                 guard response.ok else { return fail(response.error?.message ?? "Utility request failed", status: 1) }
                 guard let session = response.utilitySession, session.id == token, session.terminalID == terminal,
-                      !session.isActive || session.kind == kind else {
+                      !session.isActive || session.kind == .nativeExtension else {
                     return fail("Invalid utility session response", status: 3)
                 }
                 if !session.isActive { return 0 }

@@ -116,172 +116,9 @@ final class GusttyPaneEditingUITests: GhosttyCustomConfigCase {
         gusttyCapture(app.windows.firstMatch, "transfer-05-empty-source-window-closes")
     }
 
-    @MainActor
-    func testUtilityTransfersKeepDraftsEditorsAndBackgroundWindows() throws {
-        let fixture = try gusttyLayoutFixture(confirmClose: false, undoTimeout: 60)
-        let app = fixture.app
-        func cli(_ args: [String]) throws -> [String: Any] { try gusttyCLI(fixture.binary, fixture.socket, args) }
-        func layout(_ tab: String) throws -> [String: Any] { try gusttyLayout(fixture.binary, fixture.socket, tabID: tab) }
-        func ids(_ tab: String) throws -> [String] { try gusttyLayoutPanes(layout(tab)).compactMap { $0["id"] as? String } }
-        func window(_ id: String) throws -> [String: Any] {
-            try XCTUnwrap((cli(["windows", "list"])["windows"] as? [[String: Any]])?.first { $0["id"] as? String == id })
-        }
-        let first = try XCTUnwrap((cli(["terminals", "list"])["terminals"] as? [[String: Any]])?.first)
-        let a = try XCTUnwrap(first["id"] as? String), sourceTab = try XCTUnwrap(first["tabID"] as? String)
-        let sourceWindow = try XCTUnwrap(first["windowID"] as? String), aPID = try fixture.pid(a)
-        let utility = try XCTUnwrap((cli(["panes", "split-tasks", a, "right"])["pane"] as? [String: Any])?["id"] as? String)
-        app.windows.firstMatch.textFields["gustty-tasks-draft"].click()
-        app.typeText("Moved draft")
-        XCTAssertEqual(app.windows.firstMatch.textFields["gustty-tasks-draft"].value as? String, "Moved draft")
-        let other = try cli(["windows", "create", "--no-focus"])
-        let otherTab = try XCTUnwrap(other["tabID"] as? String)
-        let otherWindow = try XCTUnwrap((other["window"] as? [String: Any])?["id"] as? String)
-        let e = try XCTUnwrap(ids(otherTab).first)
-        _ = try cli(["panes", "move", utility, e, "right"])
-        XCTAssertEqual(try layout(otherTab)["focusedPaneID"] as? String, utility)
-        gusttyCapture(app.windows.firstMatch, "transfer-utilities-00-after-following-editor")
-        let tree = XCTAttachment(string: app.windows.firstMatch.debugDescription)
-        tree.name = "transferred-utility-accessibility"
-        tree.lifetime = .keepAlways
-        add(tree)
-        XCTAssertEqual(app.windows.firstMatch.textFields["gustty-tasks-draft"].value as? String, "Moved draft")
-        app.typeText(" kept\n")
-        waitUntil {
-            ((try? cli(["tasks", "list"])["tasks"] as? [[String: Any]]) ?? []).contains { $0["title"] as? String == "Moved draft kept" }
-        }
-        XCTAssertEqual(try ids(sourceTab), [a])
-        gusttyCapture(app.windows.firstMatch, "transfer-utilities-01-editor-follows-pane")
-
-        // A utility-only native tab can be emptied too; the exact utility view
-        // moves into an ordinary terminal tab with its unsubmitted draft intact.
-        let soloTab = try XCTUnwrap((cli(["panes", "add-tasks", sourceWindow])["pane"] as? [String: Any])?["tabID"] as? String)
-        let solo = try XCTUnwrap(ids(soloTab).first)
-        app.windows.firstMatch.textFields["gustty-tasks-draft"].click()
-        app.typeText("Solo draft")
-        _ = try cli(["panes", "focus", a])
-        _ = try cli(["panes", "move", solo, a, "right"])
-        try gusttyWaitForClosed("tabs", soloTab, fixture)
-        XCTAssertEqual(try layout(sourceTab)["focusedPaneID"] as? String, a)
-        XCTAssertEqual(app.windows.firstMatch.textFields["gustty-tasks-draft"].value as? String, "Solo draft")
-        _ = try cli(["panes", "focus", solo])
-        app.windows.firstMatch.textFields["gustty-tasks-draft"].click()
-        app.typeText(" remains")
-        gusttyCapture(app.windows.firstMatch, "transfer-utilities-02-empty-utility-tab")
-
-        // Removing the last terminal from a mixed tab keeps its utility and
-        // native editor, rather than treating an empty projection as a closure.
-        _ = try cli(["panes", "move", a, e, "down"])
-        XCTAssertEqual(try ids(sourceTab), [solo])
-        XCTAssertEqual(try layout(sourceTab)["focusedPaneID"] as? String, solo)
-        app.typeText(" active")
-        XCTAssertEqual(app.windows.firstMatch.textFields["gustty-tasks-draft"].value as? String, "Solo draft remains active")
-        gusttyCapture(app.windows.firstMatch, "transfer-utilities-03-last-terminal-leaves-utility")
-
-        // An unrelated tab's layout edit stays undoable across the transfer.
-        // Finish native minimize/focus actions before preparing that edit, so
-        // their own undo entries cannot obscure the layout action under test.
-        _ = try cli(["panes", "focus", e])
-        app.typeKey("m", modifierFlags: .command)
-        waitUntil { (try? window(otherWindow)["isMinimized"] as? Bool) == true }
-        let unrelated = try XCTUnwrap(cli(["tabs", "create", sourceWindow])["tabID"] as? String)
-        let historyPane = try XCTUnwrap(ids(unrelated).first)
-        _ = try cli(["panes", "split-agenda", historyPane, "right"])
-        _ = try cli(["panes", "focus", historyPane])
-        let before = try layout(unrelated)["root"] as? NSDictionary
-        _ = try cli(["panes", "resize", historyPane, "right", "20"])
-        XCTAssertNotEqual(try layout(unrelated)["root"] as? NSDictionary, before)
-        let input = try layout(unrelated)["focusedPaneID"] as? String
-        _ = try cli(["panes", "move", utility, solo, "down"])
-        XCTAssertEqual(try window(otherWindow)["isMinimized"] as? Bool, true)
-        XCTAssertEqual(try layout(unrelated)["focusedPaneID"] as? String, input)
-        app.typeKey("z", modifierFlags: .command)
-        XCTAssertEqual(try layout(unrelated)["root"] as? NSDictionary, before)
-
-        XCUIApplication(bundleIdentifier: "com.apple.finder").activate()
-        _ = try cli(["panes", "move", utility, e, "left"])
-        XCTAssertEqual(app.state, .runningBackground)
-        XCTAssertEqual(try window(otherWindow)["isMinimized"] as? Bool, true)
-        _ = try cli(["panes", "focus", solo])
-        XCTAssertEqual(app.windows.firstMatch.textFields["gustty-tasks-draft"].value as? String, "Solo draft remains active")
-        XCTAssertEqual(try fixture.pid(a), aPID)
-        gusttyCapture(app.windows.firstMatch, "transfer-utilities-04-inactive-and-minimized-kept")
-    }
-
     @MainActor private func waitUntil(_ condition: @escaping () -> Bool) {
         let expectation = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)
         wait(for: [expectation], timeout: 10)
-    }
-
-    @MainActor
-    func testMixedPaneMembershipChangesInvalidateUndoAndRedo() throws {
-        // Keep snapshots alive throughout each sequence so expiration cannot
-        // hide a stale-membership regression on a slower test machine.
-        let fixture = try gusttyLayoutFixture(confirmClose: false, undoTimeout: 60)
-        let app = fixture.app, window = app.windows.firstMatch
-        func cli(_ args: [String]) throws -> [String: Any] { try gusttyCLI(fixture.binary, fixture.socket, args) }
-        let first = try XCTUnwrap((cli(["terminals", "list"])["terminals"] as? [[String: Any]])?.first)
-        let a = try XCTUnwrap(first["id"] as? String), tab = try XCTUnwrap(first["tabID"] as? String)
-        let originalPID = try fixture.pid(a)
-        func layout() throws -> [String: Any] { try gusttyLayout(fixture.binary, fixture.socket, tabID: tab) }
-        func root() throws -> NSDictionary { try XCTUnwrap(layout()["root"] as? NSDictionary) }
-        func view(_ id: String) -> XCUIElement {
-            window.textViews.matching(NSPredicate(format: "value CONTAINS %@", "ID=\(id)")).firstMatch
-        }
-        func prepareEdit(_ direction: String, pendingRedo: Bool) throws {
-            let before = try root()
-            _ = try cli(["panes", "resize", a, direction, "20"])
-            let after = try root()
-            XCTAssertNotEqual(after, before)
-            app.typeKey("z", modifierFlags: .command)
-            XCTAssertEqual(try root(), before, "The edit must still be undoable before membership changes")
-            if !pendingRedo {
-                app.typeKey("z", modifierFlags: [.command, .shift])
-                XCTAssertEqual(try root(), after)
-            }
-        }
-        func assertHistoryCannotChangeLayout(_ ids: Set<String>) throws {
-            let expected = try root()
-            for modifiers in [XCUIElement.KeyModifierFlags.command, [.command, .shift]] {
-                app.typeKey("z", modifierFlags: modifiers)
-                XCTAssertEqual(try root(), expected)
-                XCTAssertEqual(Set(try gusttyLayoutPanes(layout()).compactMap { $0["id"] as? String }), ids)
-            }
-            XCTAssertEqual(try fixture.pid(a), originalPID)
-            XCTAssertEqual(try layout()["focusedPaneID"] as? String, a)
-        }
-
-        for pendingRedo in [false, true] {
-            let phase = pendingRedo ? "redo" : "undo"
-            let utility = try XCTUnwrap((cli(["panes", "split-tasks", a, "right"])["pane"] as? [String: Any])?["id"] as? String)
-            _ = try cli(["panes", "focus", a])
-            try prepareEdit("right", pendingRedo: pendingRedo)
-            let b = try XCTUnwrap((cli(["panes", "split-terminal", a, "down", "--no-focus"])["pane"] as? [String: Any])?["id"] as? String)
-            gusttyWaitForText("READY ID=", in: view(b))
-            let addedPID = try fixture.pid(b)
-            try assertHistoryCannotChangeLayout([a, b, utility])
-            XCTAssertEqual(try fixture.pid(b), addedPID)
-            _ = try cli(["panes", "focus", b])
-            app.typeText("added-\(phase)-alive\n")
-            gusttyWaitForText("ECHO: added-\(phase)-alive", in: view(b))
-            _ = try cli(["panes", "focus", a])
-            gusttyCapture(window, "membership-\(phase)-split-keeps-new-terminal")
-
-            try prepareEdit("right", pendingRedo: pendingRedo)
-            _ = try cli(["panes", "close", utility])
-            try gusttyWaitForClosed("panes", utility, fixture)
-            try assertHistoryCannotChangeLayout([a, b])
-            XCTAssertEqual(try fixture.pid(b), addedPID)
-            gusttyCapture(window, "membership-\(phase)-close-keeps-utility-absent")
-
-            // Terminal closure reaches the mixed layout through the native
-            // surface-tree callback, rather than the direct utility close path.
-            try prepareEdit("down", pendingRedo: pendingRedo)
-            _ = try cli(["panes", "close", b])
-            try gusttyWaitForClosed("panes", b, fixture)
-            try assertHistoryCannotChangeLayout([a])
-            app.typeText("remaining-\(phase)-alive\n")
-            gusttyWaitForText("ECHO: remaining-\(phase)-alive", in: view(a))
-        }
     }
 
     @MainActor
@@ -341,30 +178,28 @@ final class GusttyPaneEditingUITests: GhosttyCustomConfigCase {
         _ = try cli(["panes", "resize", a, "up", "20"])
         XCTAssertEqual(try layout()["zoomedPaneIDs"] as? [String], [])
 
-        let utility = try XCTUnwrap((cli(["panes", "split-tasks", c, "right"])["pane"] as? [String: Any])?["id"] as? String)
-        let task = try XCTUnwrap((cli(["tasks", "add", "Keep task data while moving"])["task"] as? [String: Any])?["id"] as? String)
+        let d = try XCTUnwrap((cli(["panes", "split-terminal", c, "right"])["pane"] as? [String: Any])?["id"] as? String)
         _ = try cli(["panes", "focus", a])
-        app.typeText("mixed-")
-        _ = try cli(["panes", "swap", a, utility])
-        _ = try cli(["panes", "move", utility, b, "down"])
-        let beforeMixedResize = try layout()["root"] as? NSDictionary
-        _ = try cli(["panes", "resize", utility, "up", "20"])
-        let afterMixedResize = try layout()["root"] as? NSDictionary
-        XCTAssertNotEqual(beforeMixedResize, afterMixedResize)
+        app.typeText("extra-")
+        _ = try cli(["panes", "swap", a, d])
+        _ = try cli(["panes", "move", d, b, "down"])
+        let beforeExtraResize = try layout()["root"] as? NSDictionary
+        _ = try cli(["panes", "resize", d, "up", "20"])
+        let afterExtraResize = try layout()["root"] as? NSDictionary
+        XCTAssertNotEqual(beforeExtraResize, afterExtraResize)
         app.typeKey("z", modifierFlags: .command)
-        XCTAssertEqual(try layout()["root"] as? NSDictionary, beforeMixedResize)
+        XCTAssertEqual(try layout()["root"] as? NSDictionary, beforeExtraResize)
         XCTAssertEqual(try focus(), a)
         app.typeKey("z", modifierFlags: [.command, .shift])
-        XCTAssertEqual(try layout()["root"] as? NSDictionary, afterMixedResize)
+        XCTAssertEqual(try layout()["root"] as? NSDictionary, afterExtraResize)
         XCTAssertEqual(try focus(), a)
-        XCTAssertEqual(Set(try order()), [a, b, c, utility])
+        XCTAssertEqual(Set(try order()), [a, b, c, d])
         app.typeText("kept\n")
-        gusttyWaitForText("ECHO: mixed-kept", in: view(a))
-        XCTAssertTrue(window.buttons["gustty-task-\(task)"].exists)
+        gusttyWaitForText("ECHO: extra-kept", in: view(a))
         let agentPane = try gusttyLayoutPanes(layout()).first { $0["id"] as? String == a }
         XCTAssertEqual(agentPane?["agentIDs"] as? [String], [agentID])
         XCTAssertEqual(try [a, b, c].map { try fixture.pid($0) }, pids)
-        gusttyCapture(window, "editing-3-mixed-panes-keep-state")
+        gusttyCapture(window, "editing-3-panes-keep-state")
 
         let created = try cli(["tabs", "create", nativeWindow])
         let otherTab = try XCTUnwrap(created["tabID"] as? String)

@@ -3,9 +3,9 @@
 Native extensions add custom UI to Gustty terminal panes. Each extension is
 compiled separately and installed as a `.gustty` bundle.
 
-This guide starts with `session-tasks`, the sample Swift/SwiftUI task list in this
-repository, then covers how to write your own extension. The sample has its own
-data, separate from Gustty's built-in Agenda and Tasks.
+Gustty ships without built-in utilities. This guide starts with `session-tasks`,
+the sample Swift/SwiftUI task list you can build and install separately, then
+covers how to write your own extension.
 
 The extension API is experimental, so compatibility across SDK versions isn't
 guaranteed.
@@ -45,7 +45,7 @@ unfinished drafts return after relaunch. The shared task list does not.
 
 The filename determines the launch name: `my-notes.gustty` opens with `utility
 my-notes`. Use 1–64 lowercase letters, digits, underscores or hyphens, starting
-with a letter. `agenda`, `tasks`, `list`, `inspect` and `invoke` are reserved.
+with a letter. `list`, `inspect` and `invoke` are reserved.
 The bundle chooses its visible pane title separately.
 
 ```sh
@@ -53,7 +53,7 @@ The bundle chooses its visible pane title separately.
 "$GUSTTY_CLI" +gustty utility session-tasks
 ```
 
-`utility list` shows built-ins and installed extensions without loading their
+`utility list` shows installed extensions without loading their
 code. You don't need a config entry or a reload.
 
 Gustty makes a copy before asking you to approve installation. Cancelling
@@ -149,7 +149,7 @@ Find the extension's pane UUID using `panes list`, then invoke its commands:
 Invocation returns the extension's JSON result. Transport or loading errors
 produce a nonzero exit status. The extension defines errors from its own commands;
 the sample returns `{"ok":false,"error":"..."}`. Commands don't activate the
-pane. Existing `tasks` commands still address the built-in task list.
+pane.
 
 ## Writing an extension
 
@@ -434,7 +434,6 @@ need to match SDK version 3.
 Gustty saves the installed launch name, bundle identifier and per-pane snapshot
 with the terminal's state. Ghostty's window and split restoration puts the pane
 back in place. Restoration follows `window-save-state`; `never` disables it.
-Mixed layouts containing built-in utility panes still can't be restored.
 
 On relaunch, Gustty checks the current installation's approval and fingerprint
 again and verifies the saved identifier before loading code. An approved update

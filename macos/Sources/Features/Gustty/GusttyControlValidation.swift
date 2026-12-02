@@ -33,7 +33,7 @@ extension GusttyControlCommand {
         case "tabs.create", "tabs.create-no-focus":
             try arguments.check([.windowID, .workingDirectory], required: [.windowID])
             return .window(.createTab(window: request.windowID!, directory: request.workingDirectory,
-                                     utility: nil, focus: request.command != "tabs.create-no-focus"))
+                                     focus: request.command != "tabs.create-no-focus"))
         case "tabs.inspect", "tabs.layout", "tabs.focus", "tabs.close":
             try arguments.check([.tabID], required: [.tabID])
             let id = request.tabID!
@@ -139,21 +139,6 @@ extension GusttyControlCommand {
             try arguments.check([.terminalID, .resumeToken, .processID], required: [.terminalID, .resumeToken, .processID])
             guard request.processID! > 1 else { throw arguments.invalid("Invalid resume claim") }
             return .agent(.claimResume(terminal: request.terminalID!, token: request.resumeToken!, process: request.processID!))
-        case "agenda.list":
-            try arguments.check([.date])
-            return .agenda(.list(date: request.date))
-        case "agenda.inspect":
-            try arguments.check([.paneID], required: [.paneID])
-            return .agenda(.inspect(request.paneID!))
-        case "agenda.date":
-            try arguments.check([.paneID, .date], required: [.paneID, .date])
-            return .agenda(.date(request.paneID!, request.date!))
-        case "agenda.open":
-            try arguments.check([.paneID, .eventID], required: [.paneID, .eventID])
-            return .agenda(.open(request.paneID!, request.eventID!))
-        case "tasks.list":
-            try arguments.check([])
-            return .tasks(.list)
         case "utility.list":
             try arguments.check([])
             return .utility(.list)
@@ -169,11 +154,6 @@ extension GusttyControlCommand {
                 throw arguments.invalid("Use a valid utility name and a live launcher process")
             }
             return .utility(.openNamed(terminal: request.terminalID!, name: request.name!, process: request.processID!, token: request.utilityToken!))
-        case "utility.open-tasks", "utility.open-agenda":
-            try arguments.check([.terminalID, .processID, .utilityToken], required: [.terminalID, .processID, .utilityToken])
-            guard request.processID! > 1 else { throw arguments.invalid("Invalid utility process") }
-            return .utility(.open(terminal: request.terminalID!, kind: request.command == "utility.open-tasks" ? .tasks : .agenda,
-                                  process: request.processID!, token: request.utilityToken!))
         case "utility.status":
             try arguments.check([.terminalID, .utilityToken], required: [.terminalID, .utilityToken])
             return .utility(.status(terminal: request.terminalID!, token: request.utilityToken!))
@@ -186,36 +166,23 @@ extension GusttyControlCommand {
                 throw arguments.invalid("Use a JSON command object of at most 2 KiB")
             }
             return .utility(.invoke(pane: request.paneID!, json: request.utilityCommand!))
-        case "tasks.add":
-            try arguments.check([.name], required: [.name])
-            return .tasks(.add(request.name!))
-        case "tasks.complete", "tasks.reopen":
-            try arguments.check([.taskID], required: [.taskID])
-            return .tasks(.setComplete(request.taskID!, request.command == "tasks.complete"))
         default:
-            if let utility = GusttyUtilityKind.addCommand(request.command) {
-                try arguments.check([.windowID], required: [.windowID])
-                return .window(.createTab(window: request.windowID!, directory: nil, utility: utility))
-            }
-            if let utility = GusttyUtilityKind.splitCommand(request.command) {
-                return try split(request, arguments, utility: utility)
-            }
             if ["panes.split-terminal", "panes.split-terminal-no-focus"].contains(request.command) {
-                return try split(request, arguments, utility: nil)
+                return try split(request, arguments)
             }
             throw GusttyControlResponse.Failure(code: "unknown_command", message: "Unknown control command: \(request.command)")
         }
     }
 
-    private static func split(_ request: GusttyControlRequest, _ arguments: Arguments, utility: GusttyUtilityKind?) throws -> Self {
+    private static func split(_ request: GusttyControlRequest, _ arguments: Arguments) throws -> Self {
         try arguments.check([.paneID, .direction], required: [.paneID, .direction])
-        return .layout(.split(request.paneID!, try arguments.direction(), utility: utility, focus: request.command != "panes.split-terminal-no-focus"))
+        return .layout(.split(request.paneID!, try arguments.direction(), focus: request.command != "panes.split-terminal-no-focus"))
     }
 
     private struct Arguments {
         enum Field: String {
             case terminalID, windowID, tabID, name, workingDirectory, agentID, status, processID, codexEvent, claudeEvent
-            case paneID, direction, date, eventID, taskID, resumeContext, resumeToken, targetPaneID, amount, utilityToken
+            case paneID, direction, resumeContext, resumeToken, targetPaneID, amount, utilityToken
             case utilityBundlePath, utilityCommand, shellContext, shellObservedAt
             case customLaunch, customReport, agentToken
         }
@@ -229,8 +196,8 @@ extension GusttyControlCommand {
                 .name: request.name != nil, .workingDirectory: request.workingDirectory != nil,
                 .agentID: request.agentID != nil, .status: request.status != nil, .processID: request.processID != nil,
                 .codexEvent: request.codexEvent != nil, .claudeEvent: request.claudeEvent != nil,
-                .paneID: request.paneID != nil, .direction: request.direction != nil, .date: request.date != nil,
-                .eventID: request.eventID != nil, .taskID: request.taskID != nil, .resumeContext: request.resumeContext != nil,
+                .paneID: request.paneID != nil, .direction: request.direction != nil,
+                .resumeContext: request.resumeContext != nil,
                 .resumeToken: request.resumeToken != nil, .targetPaneID: request.targetPaneID != nil, .amount: request.amount != nil,
                 .utilityToken: request.utilityToken != nil,
                 .utilityBundlePath: request.utilityBundlePath != nil, .utilityCommand: request.utilityCommand != nil,

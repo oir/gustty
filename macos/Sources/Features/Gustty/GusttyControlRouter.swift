@@ -25,10 +25,8 @@ enum GusttyControlRouter {
         case .agent(let command): return await GusttyAgentStore.shared.execute(command)
         case .integration(let command): return GusttyIntegrationStore.shared.execute(command)
         case .pane(let command): return await GusttyPaneRegistry.shared.execute(command)
-        case .layout(let command): return await GusttyPaneLayout.execute(command)
+        case .layout(let command): return await GusttyPaneCommands.execute(command)
         case .edit(let command): return await GusttyPaneEditing.execute(command)
-        case .agenda(let command): return await GusttyPaneRegistry.shared.executeAgenda(command)
-        case .tasks(let command): return GusttyTasksStore.shared.execute(command)
         case .utility(let command): return GusttyForegroundUtilityStore.shared.execute(command)
         }
     }
@@ -40,7 +38,7 @@ enum GusttyControlRouter {
         case .terminal: return nil
         case .agent: return "agents"
         case .integration: return "integrations"
-        case .window(.createTab(_, _, .some, _)), .pane, .layout, .edit, .agenda, .tasks, .utility: return "panes"
+        case .pane, .layout, .edit, .utility: return "panes"
         case .window, .close: return "windows"
         }
     }

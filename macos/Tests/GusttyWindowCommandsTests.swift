@@ -23,9 +23,7 @@ struct GusttyWindowCommandsTests {
         }
         let list = try GusttyCLI.parse(["tabs", "list", id.uuidString], environment: [:]).request
         #expect(list.windowID == id && list.tabID == nil)
-        for kind in GusttyUtilityKind.builtins {
-            #expect(gusttyValidationFailure(.init(command: kind.addCommand, windowID: id)) == nil)
-        }
+
     }
 
     @Test func retiredSpacesAndAmbiguousTargetsAreRejected() throws {
@@ -44,7 +42,6 @@ struct GusttyWindowCommandsTests {
             .init(command: "tabs.inspect", tabID: UUID(), workingDirectory: "/tmp"),
             .init(command: "windows.create", terminalID: UUID()),
             .init(command: "windows.list", resumeToken: UUID()),
-            .init(command: "panes.add-agenda", windowID: UUID(), workingDirectory: "/tmp"),
         ]
         for request in invalid { #expect(gusttyValidationFailure(request)?.error?.code == "invalid_request") }
         #expect(gusttyValidationFailure(.init(command: "spaces.list"))?.error?.code == "unknown_command")
@@ -71,7 +68,7 @@ struct GusttyWindowCommandsTests {
                 guard case .create = command else { Issue.record("Expected window creation"); continue }
                 #expect(command.windowID == nil)
             } else {
-                guard case .createTab(_, _, nil, _) = command else { Issue.record("Expected terminal tab creation"); continue }
+                guard case .createTab = command else { Issue.record("Expected terminal tab creation"); continue }
                 #expect(command.windowID == id)
             }
         }

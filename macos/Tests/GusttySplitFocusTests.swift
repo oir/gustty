@@ -82,7 +82,7 @@ struct GusttySplitFocusTests {
     @Test func rebuiltFieldWithoutANativeAccessibilityIDKeepsItsSelection() async throws {
         let source = window(), destination = window()
         defer { source.close(); destination.close() }
-        let pane = GusttyUtilityPane(kind: .tasks)
+        let pane = GusttyUtilityPane(kind: .nativeExtension)
         source.contentView?.addSubview(pane)
         pane.addSubview(NSTextField(string: "Another control of the same type"))
         let field = NSTextField(string: "Moved draft")
@@ -105,7 +105,7 @@ struct GusttySplitFocusTests {
     }
 
     @Test func utilityControlRebuildInTheSameWindowKeepsItsSelection() async throws {
-        let window = window(), pane = GusttyUtilityPane(kind: .tasks)
+        let window = window(), pane = GusttyUtilityPane(kind: .nativeExtension)
         defer { window.close() }
         window.contentView?.addSubview(pane)
         let original = NSTextField(string: "Draft")

@@ -40,23 +40,6 @@ extension GusttyPaneRegistry {
         }
     }
 
-    func executeAgenda(_ request: GusttyControlRequest, store: GusttyAgendaStore? = nil) async -> GusttyControlResponse {
-        await gusttyTestResponse(request) {
-            guard case .agenda(let command) = $0 else { return .failure("unknown_command", "Expected agenda command") }
-            return await executeAgenda(command, store: store)
-        }
-    }
-}
-
-extension GusttyTasksStore {
-    func execute(_ request: GusttyControlRequest) -> GusttyControlResponse {
-        do {
-            guard case .tasks(let command) = try GusttyControlCommand.parse(request) else {
-                return .failure("unknown_command", "Expected task command")
-            }
-            return execute(command)
-        } catch let error as GusttyControlResponse.Failure { return .init(ok: false, error: error) } catch { return .failure("invalid_request", "Invalid test request") }
-    }
 }
 
 extension GusttyPaneEditing {

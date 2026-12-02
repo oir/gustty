@@ -752,9 +752,9 @@ sys.exit(17)
         active = {}
 
         def response(request):
-            if request["command"].startswith("utility.open-"):
+            if request["command"] == "utility.open-named":
                 active.update(token=request["utilityToken"], terminal=request["terminalID"],
-                              kind=request["command"].removeprefix("utility.open-"), polls=0)
+                              kind="extension", polls=0)
             else:
                 self.assertEqual(request["command"], "utility.status")
                 self.assertEqual(request["utilityToken"], active["token"])
@@ -764,10 +764,11 @@ sys.exit(17)
                 "isActive": active["polls"] < 2}}
 
         server = self.server(response)
-        for kind in ("tasks", "agenda"):
+        for kind in ("session-tasks", "tasks", "agenda"):
             status, output, pid = self.invoke(["utility", kind], terminal=True)
             self.assertEqual(status, 0, output)
             self.assertEqual(active["polls"], 2)
+            self.assertEqual(server.requests[-3]["name"], kind)
             self.assertEqual(server.requests[-3]["processID"], pid)
         self.assertEqual(self.calls(), [], "Utility commands must never start an agent provider")
 
@@ -819,7 +820,7 @@ sys.exit(17)
             self.assertEqual(json.loads(self.last_stdout)["extensionInfo"], info)
         self.assertEqual([r["command"] for r in server.requests], ["utility.inspect", "utility.inspect-load"])
         self.assertTrue(all(r["name"] == "session-tasks" and "terminalID" not in r for r in server.requests))
-        for args in (["inspect"], ["inspect", "tasks"], ["inspect", "../bad"], ["inspect", "session-tasks", "--bad"],
+        for args in (["inspect"], ["inspect", "list"], ["inspect", "../bad"], ["inspect", "session-tasks", "--bad"],
                      ["inspect", "session-tasks", "--load", "extra"]):
             status, output, _ = self.invoke(["utility"] + args)
             self.assertEqual(status, 2, output)
@@ -838,7 +839,6 @@ sys.exit(17)
         def response(request):
             if request["command"] == "utility.list":
                 return {"version": 1, "ok": True, "utilities": [
-                    {"name": "tasks", "kind": "tasks"},
                     {"name": "session-tasks", "kind": "extension"}]}
             if request["command"] == "utility.open-named":
                 self.assertEqual(request["name"], "session-tasks")
@@ -852,7 +852,7 @@ sys.exit(17)
         server = self.server(response)
         status, output, _ = self.invoke(["utility", "list"])
         self.assertEqual(status, 0, output)
-        self.assertEqual([item["name"] for item in json.loads(self.last_stdout)["utilities"]], ["tasks", "session-tasks"])
+        self.assertEqual([item["name"] for item in json.loads(self.last_stdout)["utilities"]], ["session-tasks"])
         status, output, _ = self.invoke(["utility", "session-tasks"], terminal=True)
         self.assertEqual(status, 0, output)
         self.assertEqual([request["command"] for request in server.requests], ["utility.list", "utility.open-named", "utility.status"])
@@ -876,7 +876,7 @@ sys.exit(17)
         self.assertEqual(status, 1, output)
         self.assertIn(b"Already running", output)
         server.response = lambda request: {"version": 1, "ok": True, "utilitySession": {
-            "id": str(uuid.uuid4()), "terminalID": request["terminalID"], "kind": "tasks", "isActive": False}}
+            "id": str(uuid.uuid4()), "terminalID": request["terminalID"], "kind": "extension", "isActive": False}}
         status, output, _ = self.invoke(["utility", "tasks"], terminal=True)
         self.assertEqual(status, 3, output)
 

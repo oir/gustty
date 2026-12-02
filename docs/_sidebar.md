@@ -13,7 +13,6 @@
   - [Integration checks](integration-health.md)
 - Reference
   - [CLI](cli.md)
-  - [Utilities](utilities.md)
   - [Custom harnesses](custom-agents.md)
   - [Native extensions](extensions.md)
 - Project

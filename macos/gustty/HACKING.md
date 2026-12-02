@@ -348,7 +348,7 @@ pane focus visits its native content. Opt-in native extensions save a bounded
 per-view JSON snapshot plus installed name/identifier in the existing surface
 archive. The optional V3 methods and state-changed callback are documented in
 [the extension contract](../../docs/extensions.md#optional-window-restoration).
-Extensions without restoration callbacks and built-in utilities do not save foreground UI state.
+Extensions without restoration callbacks do not save foreground UI state.
 
 After the restored controller loads its window, each surface consumes its saved
 extension record once. Loading rechecks installation approval and expected bundle

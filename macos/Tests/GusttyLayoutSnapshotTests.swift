@@ -12,7 +12,7 @@ struct GusttyLayoutSnapshotTests {
     private let tab = GusttyTabInfo(id: UUID(), windowID: UUID(), title: "Layout", isSelected: false)
 
     @Test func nestedTreePreservesSpatialOrderMetadataAndZoom() throws {
-        let left = Leaf(.terminal), top = Leaf(.agenda), bottom = Leaf(.tasks), agentID = UUID()
+        let left = Leaf(.terminal), top = Leaf(.nativeExtension), bottom = Leaf(.terminal), agentID = UUID()
         let column = Tree.Node.split(.init(direction: .vertical, ratio: 0.3,
                                           left: .leaf(view: top), right: .leaf(view: bottom)))
         let tree = Tree(root: .split(.init(direction: .horizontal, ratio: 0.6,
@@ -31,7 +31,7 @@ struct GusttyLayoutSnapshotTests {
         #expect(children[0].pane?.agentIDs == [agentID])
         #expect(children[1].direction == .topBottom && children[1].ratio == 0.3)
         #expect(children[1].children?.compactMap { $0.pane?.id } == [top.id, bottom.id])
-        #expect(children[1].children?.compactMap { $0.pane?.kind } == [.agenda, .tasks])
+        #expect(children[1].children?.compactMap { $0.pane?.kind } == [.nativeExtension, .terminal])
         let response = GusttyControlResponse(ok: true, layout: snapshot)
         let encoded = try response.encoded()
         let decoded = try JSONDecoder().decode(GusttyControlResponse.self, from: encoded)

@@ -32,7 +32,7 @@ extension AppDelegate {
     private var gusttyAgentNavigationContext: (windowID: UUID, terminalID: UUID?, sort: GusttyAppearance.AgentSort)? {
         guard let controller = gusttyAgentNavigationController,
               let windowID = GusttyWindowController.shared.windowID(for: controller) else { return nil }
-        let terminalID = controller.gusttyLayout?.focusedID ?? controller.focusedSurface?.id
+        let terminalID = controller.focusedSurface?.id
         return (windowID, terminalID, controller.ghostty.config.gustty.appearance.agentSort)
     }
 
@@ -68,7 +68,7 @@ extension AppDelegate {
                 perform = gusttyBackToTerminalHandler
             case .extensionAction(let name, let id):
                 perform = controller.surfaceTree.compactMap {
-                    ($0.gusttyForegroundUtility?.pane as? GusttyNativeExtensionPane)?.actionHandler(name: name, id: id)
+                    $0.gusttyForegroundUtility?.pane.actionHandler(name: name, id: id)
                 }.first
             }
             return perform != nil

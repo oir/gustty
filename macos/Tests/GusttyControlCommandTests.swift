@@ -35,8 +35,6 @@ struct GusttyControlCommandTests {
                         shellContext: .init(shell: .zsh, searchPath: "/tmp", codex: .active, claude: .active,
                                             codexDisabled: false, claudeDisabled: false), shellObservedAt: 100), "integration",
                   allowed: ["terminalID", "shellContext", "shellObservedAt"], required: ["terminalID", "shellContext"]),
-            .init(.init(command: "agenda.list"), "agenda", allowed: ["date"]),
-            .init(.init(command: "tasks.list"), "tasks"),
             .init(.init(command: "utility.list"), "utility"),
             .init(.init(command: "utility.inspect", name: "session-tasks"), "utility", allowed: ["name"], required: ["name"]),
             .init(.init(command: "utility.inspect-load", name: "session-tasks"), "utility", allowed: ["name"], required: ["name"]),
@@ -46,7 +44,6 @@ struct GusttyControlCommandTests {
                   allowed: ["terminalID", "utilityToken"], required: ["terminalID", "utilityToken"]),
             .init(.init(command: "utility.invoke", paneID: id, utilityCommand: #"{"action":"list"}"#), "utility",
                   allowed: ["paneID", "utilityCommand"], required: ["paneID", "utilityCommand"]),
-            .init(.init(command: "tasks.add", name: "Task"), "tasks", allowed: ["name"], required: ["name"]),
             .init(.init(command: "agents.add-fixture", terminalID: id, name: "Fixture"), "agent",
                   allowed: ["terminalID", "name"], required: ["terminalID", "name"]),
             .init(.init(command: "agents.report", agentID: id, status: "working"), "agent",
@@ -64,11 +61,6 @@ struct GusttyControlCommandTests {
             .init(.init(command: "agents.custom-report", agentID: id,
                         customReport: .init(sequence: 1, state: .working), agentToken: other), "agent",
                   allowed: ["agentID", "customReport", "agentToken"], required: ["agentID", "customReport", "agentToken"]),
-            .init(.init(command: "agenda.inspect", paneID: id), "agenda", allowed: ["paneID"], required: ["paneID"]),
-            .init(.init(command: "agenda.date", paneID: id, date: "2026-01-01"), "agenda",
-                  allowed: ["paneID", "date"], required: ["paneID", "date"]),
-            .init(.init(command: "agenda.open", paneID: id, eventID: other), "agenda",
-                  allowed: ["paneID", "eventID"], required: ["paneID", "eventID"]),
             .init(.init(command: "panes.resize", paneID: id, direction: "left", amount: 10), "edit",
                   allowed: ["paneID", "direction", "amount"], required: ["paneID", "direction", "amount"]),
             .init(.init(command: "panes.swap", paneID: id, targetPaneID: other), "edit",
@@ -98,15 +90,7 @@ struct GusttyControlCommandTests {
             values.append(.init(.init(command: "agents.register-\(provider.rawValue)", terminalID: id, name: "Provider", processID: 42), "agent",
                                 allowed: ["terminalID", "name", "processID", "resumeContext"], required: ["terminalID", "name"]))
         }
-        for command in ["tasks.complete", "tasks.reopen"] {
-            values.append(.init(.init(command: command, taskID: id), "tasks", allowed: ["taskID"], required: ["taskID"]))
-        }
-        for kind in GusttyUtilityKind.builtins {
-            values.append(.init(.init(command: kind.addCommand, windowID: id), "window", allowed: ["windowID"], required: ["windowID"]))
-            values.append(.init(.init(command: "utility.open-\(kind.rawValue)", terminalID: id, processID: 42, utilityToken: other), "utility",
-                                allowed: ["terminalID", "processID", "utilityToken"], required: ["terminalID", "processID", "utilityToken"]))
-        }
-        for command in ["panes.split-terminal", "panes.split-terminal-no-focus"] + GusttyUtilityKind.builtins.map(\.splitCommand) {
+        for command in ["panes.split-terminal", "panes.split-terminal-no-focus"] {
             values.append(.init(.init(command: command, paneID: id, direction: "right"), "layout",
                                 allowed: ["paneID", "direction"], required: ["paneID", "direction"]))
         }
@@ -139,19 +123,36 @@ struct GusttyControlCommandTests {
         guard case .edit(.move(let pane, let target, .up)) = try GusttyControlCommand.parse(
             .init(command: "panes.move", paneID: id, direction: "up", targetPaneID: other)) else { Issue.record("Expected move"); return }
         #expect(pane == id && target == other)
-        guard case .layout(.split(let source, .left, nil, false)) = try GusttyControlCommand.parse(
+        guard case .layout(.split(let source, .left, false)) = try GusttyControlCommand.parse(
             .init(command: "panes.split-terminal-no-focus", paneID: id, direction: "left")) else { Issue.record("Expected split"); return }
         #expect(source == id)
-        guard case .window(.createTab(let window, let directory, .tasks, true)) = try GusttyControlCommand.parse(
-            .init(command: "panes.add-tasks", windowID: other)) else { Issue.record("Expected utility tab"); return }
-        #expect(window == other && directory == nil)
-        guard case .tasks(.setComplete(let task, false)) = try GusttyControlCommand.parse(
-            .init(command: "tasks.reopen", taskID: id)) else { Issue.record("Expected reopen"); return }
-        #expect(task == id)
         guard case .agent(.register(let registration)) = try GusttyControlCommand.parse(
             .init(command: "agents.add-fixture", terminalID: id, name: "  Fixture  ")) else { Issue.record("Expected registration"); return }
         #expect(registration.terminalID == id && registration.name == "Fixture")
         guard case .fixture = registration.launch else { Issue.record("Expected fixture"); return }
+    }
+
+    @Test func removedBuiltinsHaveNoCLIOrSocketCommands() throws {
+        let id = Self.id.uuidString
+        let commands = [
+            ["tasks", "list"], ["tasks", "add", "Task"], ["tasks", "complete", id], ["tasks", "reopen", id],
+            ["agenda", "list"], ["agenda", "inspect", id], ["agenda", "date", id, "2026-01-01"], ["agenda", "open", id, id],
+            ["panes", "add-tasks", id], ["panes", "add-agenda", id],
+            ["panes", "split-tasks", id, "right"], ["panes", "split-agenda", id, "right"],
+        ]
+        for arguments in commands {
+            #expect(throws: (any Error).self) { try GusttyCLI.parse(arguments, environment: [:]) }
+            #expect(gusttyValidationFailure(.init(command: arguments.prefix(2).joined(separator: ".")))?.error?.code == "unknown_command")
+        }
+        for command in ["utility.open-tasks", "utility.open-agenda"] {
+            #expect(gusttyValidationFailure(.init(command: command, terminalID: Self.id, processID: 42,
+                                                  utilityToken: Self.other))?.error?.code == "unknown_command")
+        }
+        for name in ["tasks", "agenda"] {
+            #expect(gusttyValidationFailure(.init(command: "utility.inspect", name: name)) == nil)
+            #expect(gusttyValidationFailure(.init(command: "utility.open-named", terminalID: Self.id, name: name,
+                                                  processID: 42, utilityToken: Self.other)) == nil)
+        }
     }
 
     @Test func unknownCommandsAndInvalidValuesNeverBecomeOperations() throws {
@@ -198,8 +199,6 @@ struct GusttyControlCommandTests {
         case .layout: "layout"
         case .edit: "edit"
         case .agent: "agent"
-        case .agenda: "agenda"
-        case .tasks: "tasks"
         case .utility: "utility"
         case .integration: "integration"
         }
@@ -215,8 +214,8 @@ struct GusttyControlCommandTests {
          "workingDirectory": "/tmp", "agentID": id.uuidString, "status": "working", "processID": 42,
          "codexEvent": ["name": "Stop", "sessionID": "session", "emittedAt": 10],
          "claudeEvent": ["name": "Stop", "sessionID": "session", "isInterrupt": false, "emittedAt": 10],
-         "paneID": id.uuidString, "direction": "right", "date": "2026-01-01", "eventID": id.uuidString,
-         "taskID": id.uuidString, "resumeToken": id.uuidString, "targetPaneID": other.uuidString, "amount": 10, "utilityToken": other.uuidString,
+         "paneID": id.uuidString, "direction": "right",
+         "resumeToken": id.uuidString, "targetPaneID": other.uuidString, "amount": 10, "utilityToken": other.uuidString,
          "utilityBundlePath": "/tmp/Example.gustty", "utilityCommand": #"{"action":"list"}"#,
          "shellObservedAt": 100,
          "customLaunch": ["app": "harness", "executable": "/opt/harness"],

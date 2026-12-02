@@ -262,7 +262,7 @@ class Run:
         for source, name in [("codex.sh", "codex"), ("claude.py", "claude")]:
             shutil.copy2(REPO / "test/gustty/fixtures" / source, fixture / name)
             (fixture / name).chmod(0o700)
-        if any("/testCompiledNativeExtension" in selection for selection in self.selected):
+        if any(selection.startswith("GusttyForegroundUtilityUITests/") for selection in self.selected):
             self.step([str(REPO / "macos/gustty/extensions/tasks/build.sh"),
                        "--output", str(fixture / "session-tasks.gustty")], self.path / "native-extension-build.log", timeout=120)
         self.log("Building app and tests (no desktop automation yet)...")

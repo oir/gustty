@@ -25,27 +25,18 @@ final class GusttyForegroundUtilitySession: ObservableObject {
     let id: UUID
     let terminalID: UUID
     let kind: GusttyUtilityKind
-    let pane: GusttyUtilityPane
+    let pane: GusttyNativeExtensionPane
     @Published private(set) var theme: GusttyTheme
     weak var host: (any GusttyForegroundUtilityHost)?
     weak var focusContainer: NSView?
     var backToTerminal: (() -> Void)?
 
-    var hasUnsavedChanges: Bool { (pane as? GusttyNativeExtensionPane)?.hasUnsavedChanges ?? false }
+    var hasUnsavedChanges: Bool { pane.hasUnsavedChanges }
 
     var backToTerminalHandler: (() -> Void)? {
         guard host?.gusttyForegroundUtility === self,
               GusttyUtilityPane.hasFocus(in: focusContainer ?? pane) else { return nil }
         return backToTerminal
-    }
-
-    init(id: UUID, terminalID: UUID, kind: GusttyUtilityKind, host: any GusttyForegroundUtilityHost) {
-        self.id = id
-        self.terminalID = terminalID
-        self.kind = kind
-        self.host = host
-        theme = host.gusttyTheme
-        pane = kind.makePane(id: terminalID)
     }
 
     init(id: UUID, terminalID: UUID, module: GusttyNativeExtension, host: any GusttyForegroundUtilityHost,
@@ -63,7 +54,7 @@ final class GusttyForegroundUtilitySession: ObservableObject {
     func updateTheme(_ theme: GusttyTheme) {
         guard !self.theme.hasSameColors(as: theme) else { return }
         self.theme = theme
-        (pane as? GusttyNativeExtensionPane)?.updateTheme(theme)
+        pane.updateTheme(theme)
     }
 
     var info: GusttyForegroundUtilityInfo { .init(id: id, terminalID: terminalID, kind: kind, isActive: true) }
@@ -138,33 +129,23 @@ final class GusttyForegroundUtilityStore {
             } catch { return commandFailure(error) }
         case .list:
             do {
-                let builtins = GusttyUtilityKind.builtins.map { GusttyUtilityDefinition(name: $0.rawValue, kind: $0) }
-                return .init(ok: true, utilities: builtins + (try extensions()).map { .init(name: $0, kind: .nativeExtension) })
+                return .init(ok: true, utilities: (try extensions()).map { .init(name: $0, kind: .nativeExtension) })
             } catch { return commandFailure(error) }
         case .status(let terminal, let token):
             let session = runs[terminal]?.session
             return .init(ok: true, utilitySession: session?.id == token ? session?.info
                          : .init(id: token, terminalID: terminal, kind: nil, isActive: false))
-        case .open(let terminal, let kind, let process, let token):
-            guard GusttyUtilityKind.builtins.contains(kind) else { return .failure("invalid_request", "Native extensions require a bundle path") }
-            return open(terminal: terminal, process: process, token: token) { host in
-                GusttyForegroundUtilitySession(id: token, terminalID: terminal, kind: kind, host: host)
-            }
         case .openNamed(let terminal, let name, let process, let token):
-            if let builtin = GusttyUtilityKind(rawValue: name), GusttyUtilityKind.builtins.contains(builtin) {
-                return execute(.open(terminal: terminal, kind: builtin, process: process, token: token))
-            }
             return open(terminal: terminal, process: process, token: token) { host in
                 let module = try loadExtension(name, nil)
                 return GusttyForegroundUtilitySession(id: token, terminalID: terminal, module: module, host: host)
             }
         case .invoke(let pane, let json):
             guard let session = runs[pane]?.session, terminals.isAlive(pane),
-                  session.host?.gusttyForegroundUtility === session,
-                  let native = session.pane as? GusttyNativeExtensionPane else {
+                  session.host?.gusttyForegroundUtility === session else {
                 return .failure("extension_not_found", "Choose a pane showing a native extension")
             }
-            do { return .init(ok: true, utilityResult: try native.invoke(json)) } catch {
+            do { return .init(ok: true, utilityResult: try session.pane.invoke(json)) } catch {
                 return commandFailure(error)
             }
         }
@@ -212,12 +193,10 @@ final class GusttyForegroundUtilityStore {
         panes.registerForeground(handle)
         run.monitor?.setEventHandler { [weak self] in self?.clientDidExit(terminal: terminal, token: token) }
         run.monitor?.resume()
-        if let native = session.pane as? GusttyNativeExtensionPane {
-            native.backToTerminal = backToTerminal
-            native.restorationStateDidChange = { [weak self, weak session] in
-                guard let self, let session, self.runs[terminal]?.session === session else { return }
-                self.terminals.invalidateRestoration(terminal)
-            }
+        session.pane.backToTerminal = backToTerminal
+        session.pane.restorationStateDidChange = { [weak self, weak session] in
+            guard let self, let session, self.runs[terminal]?.session === session else { return }
+            self.terminals.invalidateRestoration(terminal)
         }
         session.host?.presentUtility(session)
         terminals.invalidateRestoration(terminal)
@@ -242,7 +221,7 @@ final class GusttyForegroundUtilityStore {
         runs.removeValue(forKey: terminal)
         pendingDismissals.remove(token)
         panes.removeForeground(run.handle)
-        (run.session.pane as? GusttyNativeExtensionPane)?.notifyWillClose()
+        run.session.pane.notifyWillClose()
         run.session.host?.dismissUtility(run.session, restoreFocus: restoreFocus)
         terminals.invalidateRestoration(terminal)
     }
@@ -269,17 +248,16 @@ final class GusttyForegroundUtilityStore {
     /// Preserve the mounted views and restoration snapshots during app shutdown.
     func prepareForTermination() {
         for run in Array(runs.values) {
-            (run.session.pane as? GusttyNativeExtensionPane)?.notifyWillClose()
+            run.session.pane.notifyWillClose()
         }
     }
 
-    private final class Handle: GusttyAgendaHandle {
+    private final class Handle: GusttyUtilityHandle {
         let session: GusttyForegroundUtilitySession
         let terminals: GusttyTerminalRegistry
         let done: () -> Void
         var id: UUID { session.terminalID }
         var ownerID: UUID { terminals.info(for: id)?.tabID ?? id }
-        var agenda: GusttyAgendaState? { (session.pane as? GusttyAgendaPane)?.state }
 
         init(session: GusttyForegroundUtilitySession, terminals: GusttyTerminalRegistry, done: @escaping () -> Void) {
             self.session = session
