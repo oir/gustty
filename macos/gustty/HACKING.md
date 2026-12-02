@@ -604,3 +604,42 @@ Use the [test guide](../../test/gustty/README.md) for runnable checks, fixture
 isolation, source snapshots and manual provider validation. Detailed regression
 assertions live beside the Swift tests and provider fixtures. Keep local run
 results and iteration notes out of these guides.
+
+## Documentation site
+
+The site uses [Docsify 5](https://docsify.js.org/) and plain Markdown in `docs/`.
+The pages are also readable directly on GitHub. Edit the guide itself rather
+than maintaining a second copy in the root README. Add new pages to
+`docs/_sidebar.md` so navigation and search can find them.
+
+To preview from the repository root, use any static HTTP server. For example,
+if you have Python 3 installed:
+
+```sh
+python3 -m http.server 3000 --bind 127.0.0.1 --directory docs
+```
+
+Open `http://127.0.0.1:3000`. Opening `docs/index.html` directly as a `file://` URL
+doesn't let Docsify fetch the Markdown pages. The preview needs internet access
+for the pinned Docsify, copy-button and syntax-highlighting assets on jsDelivr.
+The site has no compilation step.
+
+`docs/assets/site.css` defines the light and dark palettes. `docs/assets/site.js`
+holds Docsify's configuration. Keep dependencies pinned in `docs/index.html`;
+when updating them, update their integrity hashes too. Check navigation, a direct
+option link, search, copy buttons, mobile layout and both color schemes in the
+browser.
+
+The site icons are copies of `macos/gustty/branding/Gustty.svg` and
+`Gustty-light.svg`. Refresh the copies under `docs/assets/` when the app artwork
+changes.
+
+### Publish with GitHub Pages
+
+When the site is ready to publish, push its source to `main`. In the repository's
+**Settings → Pages**, choose **Deploy from a branch**, then **main** and **/docs**.
+The project URL will be `https://oir.github.io/gustty/`.
+
+Keep `docs/.nojekyll` so Pages serves files such as `_sidebar.md`. Docsify uses
+hash routes, which work under the project's `/gustty/` path and on a local server
+without URL rewrite rules. Publishing does not build the macOS app.
