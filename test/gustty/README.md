@@ -201,7 +201,7 @@ second checklist here. Start with these sources for a focused change:
 
 The remaining model and native-layout regressions run in the normal unit target.
 Read [provider implementation notes](../../macos/gustty/HACKING.md#provider-launchers-and-hooks)
-for reducer rationale and [the CLI reference](../../macos/gustty/CLI.md) for the
+for reducer rationale and [the CLI reference](../../docs/cli.md) for the
 public command contract.
 
 ## Simulated agents
@@ -346,7 +346,7 @@ Launch Claude through Gustty in one pane and keep typing in another. Exercise
 a tool permission, `AskUserQuestion`, reply/resumption and completion. Check one
 needs-input toast, preserved focus, quiet completion, and row removal on exit
 while its shell remains usable. Run Codex alongside it to check provider isolation.
-See [Claude setup](../../README.md#claude-code-sessions-experimental)
+See [Claude setup](../../docs/claude.md)
 for launcher requirements and unsupported modes.
 
 ## Diagnosing real Codex hooks

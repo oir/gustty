@@ -1,0 +1,179 @@
+# Agent sidebar
+
+The sidebar uses the terminal theme's background and foreground colors, with
+muted text for secondary labels. Status indicators and labels use the theme's
+ANSI palette: blue (`palette 4`) for Working and its spinner, yellow/amber
+(`palette 3`) for Needs input, and green (`palette 2`) for Done and its
+unseen-completion dot. All of these colors update when you switch themes or
+reload the configuration.
+
+Each row shows the agent's pane or session title, provider icon, current folder
+and status. If the title is just a generic provider or shell name, Gustty uses
+the registered name. It also removes repeated folder suffixes. Titles update
+when you rename a session, including in background panes. When a temporary
+permission title such as `[ ! ] Action Required` appears, Gustty shows the last
+useful session name, which it remembers for the current app session. Labels come
+from terminal metadata; Gustty doesn't generate summaries or scan repositories
+for them.
+
+Hover over a row to see the full title, provider, directory, tab title and status.
+These details stay in the tooltip even if you hide icons or folders, or choose
+provider labels. Clicking a row takes you to that agent's terminal pane.
+
+A thin bar on the left marks the pane with keyboard focus, using the theme's
+foreground color. It follows both mouse and keyboard navigation, regardless of
+agent status. The bar disappears when focus leaves agent terminals and dims when
+the window is inactive. Row backgrounds are shaded only while you hover or press.
+
+## Status and ordering
+
+By default, `gustty-agent-sort = priority` groups rows into **Needs input**,
+**Done**, **Working**, **Idle**, then **Other**. Sections with agents show counts
+and can be collapsed. Done contains completions you haven't visited yet. Visiting
+one moves it to Idle. Other contains unknown, restored, interrupted and stale
+states.
+
+Custom harnesses can also report an **Error**, grouped after Needs input, or an
+explicit **Idle** state. Errors use the Needs input notification preferences.
+
+An agent always enters its new group at the top, including when you visit a Done
+agent and it moves to Idle. Repeated reports or visits within the same group
+don't reorder it. Collapsed sections stay collapsed across that window's tabs
+and config reloads. Both the arrival order and collapse choices reset when you quit.
+
+Set `gustty-agent-sort = fixed` and reload to show all agents in registration
+order without sections. An empty value restores priority grouping. Sorting the
+sidebar doesn't change CLI order, provider state or focus. Navigation to agents
+needing attention follows the displayed section order; general next/previous
+navigation always follows registration order.
+
+## Row appearance
+
+`gustty-agent-density` controls row spacing without changing font sizes:
+
+- `comfortable` is the default two-line layout.
+- `tight` keeps two lines with less vertical padding and smaller gaps.
+- `compact` puts the title and folder on one line, separated by a dot, followed
+  by the configured status text and/or icon. The folder follows
+  `gustty-agent-show-folder`. Narrow rows truncate at the end; widening the panel
+  reveals more of the title and folder.
+
+All three modes keep full details in tooltips and work with your icon, label,
+status and ordering settings. Use Reload Configuration to apply density changes
+to open windows. An empty value restores `comfortable`.
+
+## Status indicators
+
+`gustty-agent-status-display` chooses a right-side icon, text label or both:
+
+| State                       | Icon                                                                            |
+| --------------------------- | ------------------------------------------------------------------------------- |
+| Working                     | Synchronized blue spinners; static circular arrows with macOS **Reduce Motion** |
+| Needs input / Blocked       | Amber exclamation mark                                                          |
+| Done / Idle                 | Checkmark, muted for Idle in priority mode                                      |
+| Explicit Idle (custom)      | Neutral circle                                                                  |
+| Error (custom)              | Amber cross in a circle                                                         |
+| Interrupted                 | Neutral pause symbol                                                            |
+| Restored                    | Neutral bookmark in a circle                                                    |
+| Unknown / waiting for hooks | Question mark                                                                   |
+
+Icons mode hides status text, but keeps it available in tooltips and VoiceOver.
+Text modes use specific labels such as **Needs input** instead of the generic
+**Blocked**. The green dot beside the name means there's a completion you haven't
+visited. Rows keep their height when the folder is hidden or unknown.
+**Simulated** identifies agents created by test fixtures.
+
+## Navigation
+
+Use **Window → Focus Next Agent** or **Focus Previous Agent** to cycle through
+all agent panes in the current window. They follow registration order across
+tabs, so status changes and sidebar sorting won't interrupt the cycle. Both
+include collapsed groups, skip the focused pane and wrap around. From a pane
+without an agent, next starts at the first agent and previous at the last.
+Neither action has a default shortcut. You can bind them like this:
+
+```ini
+gustty-keybind = super+alt+j=focus_next_agent
+gustty-keybind = super+alt+k=focus_previous_agent
+```
+
+See [Gustty keybindings](keybindings.md#focus-the-next-or-previous-agent) for details.
+
+Use **Window → Focus Next Agent Needing Attention** (**Command-Option-A**) to
+visit a Needs input agent or an unseen Done result in the current window. This
+action follows the sidebar's configured order, includes collapsed groups, skips
+the focused pane and wraps around. Visiting Done clears its green dot. A Needs
+input agent stays in the cycle until it resumes. If no other agent needs
+attention, focus and terminal input stay unchanged. Customize the
+shortcut with [`gustty-keybind`](keybindings.md#focus-the-next-agent-needing-attention).
+
+## Notifications
+
+When an agent finishes outside the focused terminal, Gustty shows an alert,
+plays Tink by default, and adds a green dot. Visiting that terminal clears the
+dot; hovering or looking at an adjacent split doesn't. Starting new work also
+clears an older completion badge. Set `gustty-agent-notify-done = off` to keep
+only the sidebar indicator.
+
+Enabled events elsewhere in the active Gustty window show an in-app toast.
+Events in other windows or desktops, minimized windows, or while Gustty is
+inactive use native macOS notifications. The focused agent gets no popup. Native
+alerts show the session name and folder.
+
+`gustty-agent-notify-needs-input` defaults to `persistent`, and
+`gustty-agent-notify-done` defaults to `temporary`. With `temporary`, an in-app
+toast lasts eight seconds. With `persistent`, it stays until you visit the agent,
+dismiss it, its status changes, or it exits. Set either policy to `off` to
+suppress that event's in-app and native notifications while keeping its sidebar
+indicators. While hooks report a known agent state, Gustty suppresses duplicate
+terminal notifications. If hooks are missing or their state becomes unknown or
+stale, the provider's terminal notifications can pass through. This fallback
+requires both agent notification policies to be enabled: terminal alerts don't
+identify which event they describe, so they cannot honor separate opt-outs.
+Untracked terminals and simulated agent rows keep Ghostty's terminal notification behavior.
+Native notification timing follows macOS settings; `temporary` and `persistent`
+don't override the system notification style.
+
+Repeated status reports and returning to a window won't replay an alert. An
+agent can notify again when it next enters Blocked or Done. Focusing the agent,
+a status change or agent exit clears its notification. Dismissing an alert
+doesn't change the agent's status or unseen-completion indicator. Each window
+shows up to three in-app toasts at a time, with older persistent alerts queued.
+Reloading settings doesn't replay old events. Disabling an event clears its
+existing alerts; changing its in-app duration policy keeps the original deadline.
+
+An alert only takes you to the agent when you click it. Gustty asks for
+notification permission on the first system notification or sound request.
+Delivery follows macOS Notifications and Focus settings, including banners and
+Notification Center. If you deny permission, you can still see status in the
+sidebar. Agent alerts don't add Dock badges.
+
+## Sounds
+
+`gustty-agent-sound-needs-input` defaults to `default`, and
+`gustty-agent-sound-done` defaults to `tink`. Choose `default` for the macOS
+notification sound, `tink` for its named Tink sound, or `off` for silence.
+Gustty uses the Tink sound installed with macOS; it doesn't copy or redistribute
+the audio file. These choices apply to native notifications and in-app toasts.
+A toast requests sound through the system without adding a native banner or
+Notification Center entry.
+
+Sounds require macOS notification permission and **Play sound for notifications**
+to be enabled for Gustty. Native delivery also follows Focus and system sound
+settings. A denied or muted sound leaves the in-app toast visible. Events with
+their notification policy set to `off` stay silent even if their sound is set to
+`default` or `tink`. Reloading can mute pending audio, but won't play sounds for
+older events.
+
+The default settings use different sounds for Needs input and Done:
+
+```ini
+gustty-agent-sound-needs-input = default
+gustty-agent-sound-done = tink
+```
+
+Set `gustty-agent-sound-needs-input = off` to silence Needs input alerts.
+Set `gustty-agent-sound-done = off` to silence Done alerts.
+
+The Done sound requires `gustty-agent-notify-done` to be `temporary` or
+`persistent`. Changing a sound preference doesn't change the notification policy.
