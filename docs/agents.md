@@ -1,29 +1,11 @@
 # Agent sidebar
 
-The sidebar uses the terminal theme's background and foreground colors, with
-muted text for secondary labels. Status indicators and labels use the theme's
-ANSI palette: blue (`palette 4`) for Working and its spinner, yellow/amber
-(`palette 3`) for Needs input, and green (`palette 2`) for Done and its
-unseen-completion dot. All of these colors update when you switch themes or
-reload the configuration.
-
 Each row shows the agent's pane or session title, provider icon, current folder
-and status. If the title is just a generic provider or shell name, Gustty uses
-the registered name. It also removes repeated folder suffixes. Titles update
-when you rename a session, including in background panes. When a temporary
-permission title such as `[ ! ] Action Required` appears, Gustty shows the last
-useful session name, which it remembers for the current app session. Labels come
-from terminal metadata; Gustty doesn't generate summaries or scan repositories
-for them.
+and status. Clicking a row takes you to that agent's terminal pane.
 
 Hover over a row to see the full title, provider, directory, tab title and status.
 These details stay in the tooltip even if you hide icons or folders, or choose
-provider labels. Clicking a row takes you to that agent's terminal pane.
-
-A thin bar on the left marks the pane with keyboard focus, using the theme's
-foreground color. It follows both mouse and keyboard navigation, regardless of
-agent status. The bar disappears when focus leaves agent terminals and dims when
-the window is inactive. Row backgrounds are shaded only while you hover or press.
+provider labels.
 
 ## Windows, tabs and panes
 
@@ -60,6 +42,25 @@ needing attention follows the displayed section order; general next/previous
 navigation always follows registration order.
 
 ## Row appearance
+
+If the title is just a generic provider or shell name, Gustty uses the registered
+name. It also removes repeated folder suffixes. Titles update when you rename a
+session, including in background panes. When a temporary permission title such as
+`[ ! ] Action Required` appears, Gustty shows the last useful session name, which
+it remembers for the current app session. Labels come from terminal metadata;
+Gustty doesn't generate summaries or scan repositories for them.
+
+The sidebar uses the terminal theme's background and foreground colors, with
+muted text for secondary labels. Status indicators and labels use the theme's
+ANSI palette: blue (`palette 4`) for Working and its spinner, yellow/amber
+(`palette 3`) for Needs input, and green (`palette 2`) for Done and its
+unseen-completion dot. All of these colors update when you switch themes or
+reload the configuration.
+
+A thin bar on the left marks the pane with keyboard focus, using the theme's
+foreground color. It follows both mouse and keyboard navigation, regardless of
+agent status. The bar disappears when focus leaves agent terminals and dims when
+the window is inactive. Row backgrounds are shaded only while you hover or press.
 
 `gustty-agent-density` controls row spacing without changing font sizes:
 
