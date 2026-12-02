@@ -513,14 +513,18 @@ final class GusttyAgentStore: ObservableObject {
         guard let run = runs[id], var state = run.state as? GusttyCodexState else {
             return .failure("agent_not_found", "No live Codex run with that ID")
         }
+        if let selected = run.resumeSessionID { state.seedSession(selected) }
         guard state.apply(event, now: now()) else {
             return .failure("stale_event", "Ignored unsupported, stale, or unrelated Codex event")
         }
         run.state = state
         run.lastHookReceivedAt = now()
         run.lastHookEvent = event.name
-        recordResumeState(run, agentID: id, sessionID: event.sessionID, event: event.name,
-                          source: event.source, directory: event.workingDirectory)
+        if state.sessionID == event.sessionID {
+            recordResumeState(run, agentID: id, sessionID: event.sessionID, event: event.name,
+                              source: event.source, directory: event.workingDirectory,
+                              activity: state.primaryStatus, restorable: state.primaryIsRestorable)
+        }
         update(id, from: state)
         return .init(ok: true, agent: agents.first { $0.id == id })
     }
@@ -551,7 +555,8 @@ final class GusttyAgentStore: ObservableObject {
     }
 
     private func recordResumeState(_ run: AgentRun, agentID: UUID, sessionID: String, event: String,
-                                   source: String?, directory: String?) {
+                                   source: String?, directory: String?, activity: GusttyAgentStatus? = nil,
+                                   restorable: Bool = true) {
         let previous = run.resumeSessionID
         let previousLaunch = run.unstartedLaunchID
         let previousDirectory = run.resumeContext?.workingDirectory
@@ -562,13 +567,19 @@ final class GusttyAgentStore: ObservableObject {
         if event == "SessionEnd" || (event == "SessionStart" && previous != sessionID) { run.lastStatus = nil }
         // Unknown (including expiry/interruption) doesn't erase the last known
         // activity. A startup report for the same session isn't new activity.
-        if run.state.status != .unknown { run.lastStatus = run.state.status }
+        let status = activity ?? run.state.status
+        if status != .unknown { run.lastStatus = status }
         if event == "SessionEnd" { run.resumeSessionID = nil }
         // An unused Codex launch has no conversation to resume yet. Once a
         // prompt starts, or a startup hook selects history, keep that exact ID.
         let selectsHistory = source.map { !["startup", "new", "clear"].contains($0) } ?? false
         if event != "SessionStart" || selectsHistory { run.unstartedLaunchID = nil }
         if ["SessionStart", "UserPromptSubmit"].contains(event) { run.resumeSessionID = sessionID }
+        if !restorable {
+            run.resumeSessionID = nil
+            run.unstartedLaunchID = nil
+            run.lastStatus = nil
+        }
         run.sessionDiscovery?.cancel()
         if ["SessionStart", "UserPromptSubmit"].contains(event), let directory,
            GusttyAgentResume.Context.validDirectory(directory) { run.resumeContext?.workingDirectory = directory }
@@ -601,6 +612,10 @@ final class GusttyAgentStore: ObservableObject {
                 guard !Task.isCancelled, self?.needsCodexSession(id, processID: pid) == true else { return }
                 if let sessionID, let self, let terminalID = self.agents.first(where: { $0.id == id })?.terminalID {
                     self.runs[id]?.resumeSessionID = sessionID
+                    if var state = self.runs[id]?.state as? GusttyCodexState {
+                        state.seedSession(sessionID)
+                        self.runs[id]?.state = state
+                    }
                     self.terminals.invalidateRestoration(terminalID)
                     return
                 }
@@ -622,6 +637,10 @@ final class GusttyAgentStore: ObservableObject {
                     ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex").path
                 if let id = GusttyCodexSessionMetadata.sessionID(processID: run.processID, configurationDirectory: directory) {
                     run.resumeSessionID = id
+                    if var state = run.state as? GusttyCodexState {
+                        state.seedSession(id)
+                        run.state = state
+                    }
                     run.sessionDiscovery?.cancel()
                 }
             }

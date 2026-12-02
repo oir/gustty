@@ -60,10 +60,18 @@ provider startup errors return you to the shell.
 
 ## Status and limitations
 
+Each Codex launch has one sidebar row, including conversations opened with
+`/btw`. Each conversation keeps its own status: Needs input takes priority over
+Working, and a completed side turn doesn't mark the row Done while another
+conversation is still working or waiting for input. Closing the side chat leaves
+the main conversation's tracking intact. Codex's hooks don't report which chat
+pane you're viewing or reliably report when a side pane closes.
+
 Questions and tool approval requests show Needs input. Async questions stay
 blocked until you reply or send a new prompt that supersedes them. After five
 minutes without a supported report, Working/Blocked becomes Unknown / No recent
-report. This can happen during a long operation that's still running normally.
-A valid report updates the status again. Done means the provider reported that
-the turn finished. Exiting Codex removes its row while the shell can stay open;
+report for that conversation. This can happen during a long operation that's
+still running normally. A valid report updates its status again; a finished
+side turn doesn't resolve another conversation's stale status. Exiting Codex
+removes its row while the shell can stay open;
 `agents remove` only detaches tracking.

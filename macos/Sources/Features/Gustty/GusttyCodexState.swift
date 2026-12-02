@@ -3,6 +3,8 @@ import Foundation
 /// Only lifecycle metadata crosses the socket. Prompts, tool arguments/results,
 /// assistant messages, and transcript paths are deliberately not retained.
 struct GusttyCodexEvent: Codable, Sendable {
+    enum ConversationKind: String, Codable, Sendable { case persistent, ephemeral, side }
+
     let name: String
     let sessionID: String
     var turnID: String?
@@ -11,12 +13,14 @@ struct GusttyCodexEvent: Codable, Sendable {
     var outcome: String?
     var source: String?
     var workingDirectory: String?
+    var conversationKind: ConversationKind?
     let emittedAt: TimeInterval
 
     static let names = ["SessionStart", "SessionEnd", "UserPromptSubmit", "PreModelRequest",
                         "PostModelRequest", "PreToolUse", "PermissionRequest", "PostToolUse", "Stop", "Interrupt"]
 
-    static func decodeHook(_ data: Data, now: TimeInterval, inheritedSession: String? = nil) throws -> Self? {
+    static func decodeHook(_ data: Data, now: TimeInterval, inheritedSession: String? = nil,
+                           configurationDirectory: String? = nil) throws -> Self? {
         let value = try JSONSerialization.jsonObject(with: data)
         guard let input = value as? [String: Any],
               let name = input["hook_event_name"] as? String, names.contains(name),
@@ -28,7 +32,9 @@ struct GusttyCodexEvent: Codable, Sendable {
         return .init(name: name, sessionID: session, turnID: input["turn_id"] as? String,
                      toolName: input["tool_name"] as? String, toolID: input["tool_use_id"] as? String,
                      outcome: input["status"] as? String, source: input["source"] as? String,
-                     workingDirectory: input["cwd"] as? String, emittedAt: now)
+                     workingDirectory: input["cwd"] as? String,
+                     conversationKind: GusttyCodexConversationMetadata.kind(input, configurationDirectory: configurationDirectory),
+                     emittedAt: now)
     }
 
     static func validID(_ value: String) -> Bool {
@@ -38,14 +44,16 @@ struct GusttyCodexEvent: Codable, Sendable {
 
 /// A conservative reducer: only an explicit new prompt starts a new turn. Late
 /// events from a finished turn cannot turn Done back into Working.
-struct GusttyCodexState: GusttyAgentState {
+struct GusttyCodexConversationState: GusttyAgentState {
     static let staleInterval: TimeInterval = 300
     private(set) var sessionID: String?
     private(set) var turnID: String?
     private(set) var status: GusttyAgentStatus = .unknown
     private(set) var detail: String? = "Waiting for hooks"
     private(set) var lastEvent: TimeInterval = 0
-    private var turnEnded = false
+    private(set) var turnEnded = false
+    private(set) var turnInterrupted = false
+    private(set) var sessionEnded = false
     private var waitingTools: Set<String> = []
     private var asyncInputPending = false
     private var permissionPending = false
@@ -53,12 +61,19 @@ struct GusttyCodexState: GusttyAgentState {
     private var order = GusttyHookOrder()
     private var asyncInputEventAt: TimeInterval = 0
 
+    var hasUnfinishedWork: Bool {
+        guard !sessionEnded, !turnInterrupted else { return false }
+        return status == .working || status == .blocked || turnID != nil && (!turnEnded || asyncInputPending)
+    }
+
     init(resuming session: GusttyAgentResume? = nil) {
         guard let session else { return }
         sessionID = session.sessionID
         restored = true
         (status, detail) = session.restoredState
     }
+
+    init(tracking sessionID: String) { self.sessionID = sessionID }
 
     mutating func apply(_ event: GusttyCodexEvent, now: TimeInterval) -> Bool {
         let independent = ["PreToolUse", "PostToolUse", "PermissionRequest", "PreModelRequest"].contains(event.name)
@@ -69,7 +84,8 @@ struct GusttyCodexState: GusttyAgentState {
             guard let turn = event.turnID, GusttyCodexEvent.validID(turn) else { return false }
         }
         if event.name == "SessionStart" {
-            if sessionID != event.sessionID {
+            guard sessionID == nil || sessionID == event.sessionID else { return false }
+            if sessionID == nil || sessionEnded {
                 self = Self()
                 sessionID = event.sessionID
             }
@@ -84,6 +100,7 @@ struct GusttyCodexState: GusttyAgentState {
             status = .unknown
             detail = "Session ended"
             turnEnded = true
+            sessionEnded = true
         } else {
             guard let turn = event.turnID, GusttyCodexEvent.validID(turn) else { return false }
             if event.name == "UserPromptSubmit" {
@@ -92,6 +109,8 @@ struct GusttyCodexState: GusttyAgentState {
                 order = GusttyHookOrder(turnStartedAt: event.emittedAt)
                 asyncInputEventAt = 0
                 turnEnded = false
+                turnInterrupted = false
+                sessionEnded = false
                 waitingTools.removeAll()
                 asyncInputPending = false
                 permissionPending = false
@@ -148,6 +167,7 @@ struct GusttyCodexState: GusttyAgentState {
                     status = .unknown
                     detail = "Interrupted"
                     turnEnded = true
+                    turnInterrupted = true
                 default: break
                 }
                 if !turnEnded {

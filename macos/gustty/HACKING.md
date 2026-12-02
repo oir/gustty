@@ -510,7 +510,8 @@ copies the new helpers; libghostty and shared Zig build code are unchanged.
 
 ### Codex reducer
 
-The adapter maps these [documented Codex hooks](https://learn.chatgpt.com/docs/hooks) to the overview:
+The adapter maps these [documented Codex hooks](https://learn.chatgpt.com/docs/hooks)
+to a state for each conversation within the tracked launch:
 
 | Hook                                                                             | Status                                          |
 | -------------------------------------------------------------------------------- | ----------------------------------------------- |
@@ -520,13 +521,34 @@ The adapter maps these [documented Codex hooks](https://learn.chatgpt.com/docs/h
 | PostToolUse for a synchronous question                                           | Working once other pending waits clear          |
 | Stop                                                                             | Done unless an async question still needs input |
 | Interrupt, failed/cancelled model request                                        | Unknown with an explanation                     |
-| SessionEnd                                                                       | Unknown / Session ended until process exit      |
+| SessionEnd                                                                       | End this conversation; keep the launch tracked  |
 
 An async question returns an acknowledgment immediately, so its PostToolUse does not clear Blocked. Background tools, model requests, and Stop also preserve that pending-input status. The next UserPromptSubmit clears it: a reply or a superseding instruction resumes Working, including within the same turn. This is an aggregate attention state; multiple async questions are not individually tracked, and the adapter does not parse or retain question/answer text.
 
-An approval remains Blocked until the next model request, since Codex's approval hook has no tool-call ID to match against parallel completions. Reports carry session/turn identity and an emission time. Independent tool reports can arrive out of order; each tool's latest report and the boundaries that resolve waits prevent older reports from reopening answered questions or approvals. A delayed async question can still mark a completed turn Blocked, because Stop does not answer it. Reports from earlier turns, duplicates, unsupported events, and reports older than 30 seconds are ignored. Nested sessions and subagent events are excluded. The integration tracks the main conversation, not a hierarchy of background agents. Startup trust/login dialogs and provider flows without hooks remain Unknown.
+An approval remains Blocked until the next model request, since Codex's approval hook has no tool-call ID to match against parallel completions. Reports carry session/turn identity and an emission time. Independent tool reports can arrive out of order; each tool's latest report and the boundaries that resolve waits prevent older reports from reopening answered questions or approvals. A delayed async question can still mark a completed turn Blocked, because Stop does not answer it. Reports from earlier turns, duplicates, unsupported events, and reports older than 30 seconds are ignored. Nested launches and subagent events are excluded. Startup trust/login dialogs and provider flows without hooks remain Unknown.
 
-Working/Blocked expires after five minutes without a supported event, checked
+[GusttyCodexRunState](../Sources/Features/Gustty/GusttyCodexRunState.swift) combines
+these states into one row per launch. Needs input takes priority over Working;
+an unfinished conversation whose reports have expired prevents a false Done
+once other work finishes. Hook ordering, pending waits and expiry remain local
+to each conversation. A side turn's Stop or SessionEnd cannot end the main turn.
+Codex can unsubscribe a side chat without SessionEnd, so the row doesn't count
+open chat panes or infer which one is displayed. An interrupted side turn stops
+contributing unfinished work; a fresh prompt can reactivate it. Tracking is
+bounded to 64 conversations, retaining closed identities through the hook
+freshness window and reclaiming inactive histories before admitting more.
+
+[GusttyCodexConversationMetadata](../Sources/Features/Gustty/GusttyCodexConversationMetadata.swift)
+distinguishes saved side chats from ordinary forks for restoration. The hook
+adapter recognizes null `transcript_path` as ephemeral. For SessionStart and
+UserPromptSubmit with a rollout path, it reads at most 512 KiB of the first
+`session_meta` record under that launch's Codex home. It validates the file and
+session UUID, decoding only `id`, `thread_source` and `attached_thread`. Only the
+resulting classification crosses the socket; paths, instructions and transcript
+contents are not retained. Missing or unfamiliar metadata leaves an additional
+fork unclassified and preserves an already observed main conversation.
+
+Each conversation's Working/Blocked expires after five minutes without a supported event, checked
 by the store every five seconds. The reducer's identity/time checks and the
 source tests are the reference for event ordering.
 
@@ -566,6 +588,11 @@ identifies the tracked process's open writable rollout within that launch's
 Codex home. It checks file metadata, without reading transcripts or choosing the
 newest file. Ambiguous/unavailable metadata waits for an accepted hook. Later
 hooks and session-end reports remain authoritative.
+
+The run reducer keeps the main resume target separate from aggregate status.
+Side-chat events cannot change its history UUID, working directory or saved
+activity, and ending a side chat cannot clear it. Ordinary main-conversation
+changes still update the target. Ephemeral conversations cannot be resumed.
 
 The restored summary survives startup and repeated saves of the same session.
 New activity replaces it; turn IDs and pending questions/approvals are never
