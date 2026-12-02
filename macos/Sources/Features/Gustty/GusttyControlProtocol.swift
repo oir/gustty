@@ -16,9 +16,6 @@ struct GusttyControlRequest: Codable, Sendable {
     var claudeEvent: GusttyClaudeEvent?
     var paneID: UUID?
     var direction: String?
-    var date: String?
-    var eventID: UUID?
-    var taskID: UUID?
     var resumeContext: GusttyAgentResume.Context?
     var resumeToken: UUID?
     var targetPaneID: UUID?
@@ -34,7 +31,7 @@ struct GusttyControlRequest: Codable, Sendable {
 }
 
 struct GusttyPaneInfo: Codable, Equatable, Identifiable, Sendable {
-    enum Kind: String, Codable, Sendable { case terminal, agenda, tasks, nativeExtension = "extension" }
+    enum Kind: String, Codable, Sendable { case terminal, nativeExtension = "extension" }
 
     let id: UUID
     let tabID: UUID
@@ -130,9 +127,6 @@ struct GusttyControlResponse: Codable, Sendable {
     var agent: GusttyAgentInfo?
     var panes: [GusttyPaneInfo]?
     var pane: GusttyPaneInfo?
-    var agenda: GusttyAgendaInfo?
-    var tasks: [GusttyTask]?
-    var task: GusttyTask?
     var resume: GusttyAgentResume?
     var customResume: GusttyCustomAgentResume?
     var agentToken: UUID?

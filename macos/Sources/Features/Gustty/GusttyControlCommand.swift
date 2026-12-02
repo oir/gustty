@@ -12,28 +12,24 @@ enum GusttyControlCommand {
     enum Window {
         case list, inspect(UUID), focus(UUID), create(directory: String?, focus: Bool = true)
         case tabs(window: UUID?), inspectTab(UUID), layout(UUID), focusTab(UUID)
-        case createTab(window: UUID, directory: String?, utility: GusttyUtilityKind?, focus: Bool = true)
+        case createTab(window: UUID, directory: String?, focus: Bool = true)
 
         var windowID: UUID? {
             switch self {
-            case .inspect(let id), .focus(let id), .createTab(let id, _, _, _): id
+            case .inspect(let id), .focus(let id), .createTab(let id, _, _): id
             case .tabs(let id): id
             default: nil
             }
         }
         var directory: String? {
             switch self {
-            case .create(let directory, _), .createTab(_, let directory, _, _): directory
+            case .create(let directory, _), .createTab(_, let directory, _): directory
             default: nil
             }
         }
-        var utility: GusttyUtilityKind? {
-            if case .createTab(_, _, let utility, _) = self { return utility }
-            return nil
-        }
         var focusesTarget: Bool {
             switch self {
-            case .create(_, let focus), .createTab(_, _, _, let focus): focus
+            case .create(_, let focus), .createTab(_, _, let focus): focus
             default: true
             }
         }
@@ -53,23 +49,18 @@ enum GusttyControlCommand {
     }
 
     enum Layout {
-        case split(UUID, Direction, utility: GusttyUtilityKind?, focus: Bool)
+        case split(UUID, Direction, focus: Bool)
         case zoom(UUID), equalize(UUID)
 
         var paneID: UUID {
             switch self {
-            case .split(let id, _, _, _), .zoom(let id), .equalize(let id): id
+            case .split(let id, _, _), .zoom(let id), .equalize(let id): id
             }
         }
 
         var focusesNewPane: Bool {
-            if case .split(_, _, _, let focus) = self { return focus }
+            if case .split(_, _, let focus) = self { return focus }
             return true
-        }
-
-        var utility: GusttyUtilityKind? {
-            if case .split(_, _, let utility, _) = self { return utility }
-            return nil
         }
     }
 
@@ -116,18 +107,9 @@ enum GusttyControlCommand {
         case claimResume(terminal: UUID, token: UUID, process: Int32)
     }
 
-    enum Agenda {
-        case list(date: String?), inspect(UUID), date(UUID, String), open(UUID, UUID)
-    }
-
-    enum Tasks {
-        case list, add(String), setComplete(UUID, Bool)
-    }
-
     enum Utility {
         case list
         case inspect(name: String, load: Bool)
-        case open(terminal: UUID, kind: GusttyUtilityKind, process: Int32, token: UUID)
         case openNamed(terminal: UUID, name: String, process: Int32, token: UUID)
         case invoke(pane: UUID, json: String)
         case status(terminal: UUID, token: UUID)
@@ -139,7 +121,7 @@ enum GusttyControlCommand {
     }
 
     case terminal(Terminal), window(Window), pane(Pane), close(Close)
-    case layout(Layout), edit(Edit), agent(Agent), agenda(Agenda), tasks(Tasks), utility(Utility)
+    case layout(Layout), edit(Edit), agent(Agent), utility(Utility)
     case integration(Integration)
 
 }

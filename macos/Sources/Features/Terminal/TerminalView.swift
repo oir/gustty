@@ -30,9 +30,6 @@ protocol TerminalViewModel: ObservableObject {
     /// and children. This should be @Published.
     var surfaceTree: SplitTree<Ghostty.SurfaceView> { get set }
 
-    /// Mixed native panes, when this tab has hosted a utility.
-    var gusttyLayout: GusttyPaneLayout? { get }
-
     /// The command palette state.
     var commandPaletteIsShowing: Bool { get set }
 
@@ -67,14 +64,6 @@ struct TerminalView<ViewModel: TerminalViewModel>: View {
         return URL(fileURLWithPath: surfacePwd)
     }
 
-    @ViewBuilder private var paneContent: some View {
-        if let layout = viewModel.gusttyLayout {
-            GusttyPaneTreeView(layout: layout)
-        } else {
-            TerminalSplitTreeView(tree: viewModel.surfaceTree, action: { delegate?.performSplitAction($0) })
-        }
-    }
-
     var body: some View {
         switch ghostty.readiness {
         case .loading:
@@ -90,7 +79,7 @@ struct TerminalView<ViewModel: TerminalViewModel>: View {
                         DebugBuildWarningView()
                     }
 
-                    paneContent
+                    TerminalSplitTreeView(tree: viewModel.surfaceTree, action: { delegate?.performSplitAction($0) })
                         .environmentObject(ghostty)
                         .ghosttyLastFocusedSurface(lastFocusedSurface)
                         .focused($focused)

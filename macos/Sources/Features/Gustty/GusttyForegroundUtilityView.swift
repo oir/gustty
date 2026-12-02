@@ -91,7 +91,6 @@ extension Ghostty.SurfaceView: GusttyForegroundUtilityHost {
     private func utilityDidFocus() {
         guard let controller = BaseTerminalController.controller(owning: self) as? TerminalController else { return }
         controller.rememberFocusedSurface(to: self)
-        controller.gusttyLayout?.didFocus(id)
         controller.syncFocusToSurfaceTree()
         GusttyTerminalRegistry.shared.focusChanges.send()
     }
@@ -111,9 +110,7 @@ extension Ghostty.SurfaceView: GusttyForegroundUtilityHost {
         guard gusttyForegroundUtility === session,
               let controller = BaseTerminalController.controller(owning: self) as? TerminalController,
               let window = controller.window else { return false }
-        if let layout = controller.gusttyLayout, let zoomed = layout.tree.zoomed,
-           !zoomed.contains(where: { $0.id == id }) { return await layout.focus(id) }
-        if controller.gusttyLayout == nil, let zoomed = controller.surfaceTree.zoomed,
+        if let zoomed = controller.surfaceTree.zoomed,
            !zoomed.contains(where: { $0 === self }) {
             controller.surfaceTree = .init(root: controller.surfaceTree.root, zoomed: nil)
         }

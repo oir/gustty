@@ -1986,7 +1986,7 @@ extension Ghostty {
             if GusttyWindowController.isEnabled {
                 try container.encodeIfPresent(GusttyAgentStore.shared.resumeSession(for: id), forKey: .agentResume)
                 try container.encodeIfPresent(GusttyAgentStore.shared.customResumeSession(for: id), forKey: .customAgentResume)
-                let snapshot = (gusttyForegroundUtility?.pane as? GusttyNativeExtensionPane)?.restorationState
+                let snapshot = gusttyForegroundUtility?.pane.restorationState
                     ?? gusttyPendingExtensionRestoration
                 try container.encodeIfPresent(snapshot, forKey: .nativeExtension)
             }

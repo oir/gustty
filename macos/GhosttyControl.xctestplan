@@ -42,11 +42,7 @@
         "GusttyNotificationsUITests",
         "GusttyAgentsUITests",
         "GusttyCodexUITests",
-        "GusttyClaudeUITests",
-        "GusttyUtilityUITests",
-        "GusttyMixedPanesUITests",
-        "GusttyAgendaUITests",
-        "GusttyTasksUITests"
+        "GusttyClaudeUITests"
       ],
       "target": {
         "containerPath": "container:Ghostty.xcodeproj",

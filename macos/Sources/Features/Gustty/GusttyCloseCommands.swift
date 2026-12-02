@@ -15,7 +15,7 @@ final class GusttyCloseCommands {
         switch command {
         case .pane(let id):
             guard let owner = windows.controllers.values.first(where: {
-                $0.gusttyLayout?.pane(id) != nil || $0.surfaceTree.find(id: id) != nil
+                $0.surfaceTree.find(id: id) != nil
             }) else { return .failure("pane_not_found", "No live pane with that ID") }
             controller = owner
         case .tab(let id):
@@ -38,15 +38,11 @@ final class GusttyCloseCommands {
         guard pendingTabs.isDisjoint(with: ids), members.allSatisfy({ $0.window?.attachedSheet == nil }) else {
             return .failure("busy", "This window already has a pending close request or dialog")
         }
-        if let id = command.paneID, controller.gusttyLayout?.pane(id)?.utility != nil {
-            let response = GusttyPaneRegistry.shared.closeUtility(id)
-            return response.ok ? .init(ok: true, closeStatus: .closed) : response
-        }
         pendingTabs.formUnion(ids)
         let completed: () -> Void = { [weak self] in self?.pendingTabs.subtract(ids) }
         var needsConfirmation: Bool
         if let id = command.paneID, let view = controller.surfaceTree.first(where: { $0.id == id }),
-           let node = controller.surfaceTree.find(id: id), controller.gusttyLayout != nil || node != controller.surfaceTree.root {
+           let node = controller.surfaceTree.find(id: id), node != controller.surfaceTree.root {
             needsConfirmation = view.needsConfirmQuit
             if needsConfirmation {
                 Task {

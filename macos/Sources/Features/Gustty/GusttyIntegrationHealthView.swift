@@ -22,7 +22,7 @@ extension AppDelegate {
     @objc func checkGusttyIntegrations(_ sender: Any?) {
         guard let controller = gusttyIntegrationHealthController, let window = controller.window,
               let windowID = GusttyWindowController.shared.windowID(for: controller) else { return }
-        let terminalID = controller.gusttyLayout?.focusedID ?? controller.focusedSurface?.id
+        let terminalID = controller.focusedSurface?.id
         let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 580),
                              styleMask: [.titled], backing: .buffered, defer: false)
         sheet.contentView = NSHostingView(rootView: GusttyIntegrationHealthView(

@@ -82,7 +82,7 @@ Selectors use XCTest's existing suite/method names. For example:
 ```sh
 ./test/gustty/test-control.sh --list-ui
 ./test/gustty/test-control.sh --ui-only \
-  --only-testing GusttyPaneEditingUITests/testUtilityTransfersKeepDraftsEditorsAndBackgroundWindows
+  --only-testing GusttyForegroundUtilityUITests/testForegroundUtilityFollowsMovesAndEndsWhenPaneCloses
 ```
 
 Repeat `--only-testing SUITE/METHOD` to run a selected batch in the given order.
@@ -193,7 +193,6 @@ second checklist here. Start with these sources for a focused change:
 | Agent rows, attention, native tab moves and background creation | [agent UI](../../macos/GhosttyUITests/GusttyAgentsUITests.swift), [window UI](../../macos/GhosttyUITests/GusttyWindowsUITests.swift), [window/tab command tests](../../macos/Tests/GusttyWindowCommandsTests.swift)                                                                 |
 | Provider hooks, appearance and grouping                         | [Codex UI](../../macos/GhosttyUITests/GusttyCodexUITests.swift), [Claude UI](../../macos/GhosttyUITests/GusttyClaudeUITests.swift), [provider fixtures](fixtures)                                                                                                                    |
 | Exact sessions, unused launches and untouched resume selection  | [restoration UI](../../macos/GhosttyUITests/GusttyAgentRestorationUITests.swift), [resume fixture](fixtures/agent-resume.py)                                                                                                                                                          |
-| Terminal/utility lifetime and layout                            | [utility UI](../../macos/GhosttyUITests/GusttyUtilityUITests.swift), [mixed-pane UI](../../macos/GhosttyUITests/GusttyMixedPanesUITests.swift), [agenda UI](../../macos/GhosttyUITests/GusttyAgendaUITests.swift), [tasks UI](../../macos/GhosttyUITests/GusttyTasksUITests.swift) |
 | Foreground utility commands and original shell lifetime         | [foreground units](../../macos/Tests/GusttyForegroundUtilityTests.swift), [foreground UI](../../macos/GhosttyUITests/GusttyForegroundUtilityUITests.swift), [subprocess/PTY tests](test-provider-cli.py)                                                                             |
 | Native agent notifications and in-app routing                   | [notification units](../../macos/Tests/GusttyAgentNotificationTests.swift), [notification UI](../../macos/GhosttyUITests/GusttyNotificationsUITests.swift)                                                                                                                           |
 | Configuration precedence, theme replay and appearance           | [loader tests](../../macos/Tests/GusttyConfigLoaderTests.swift), [config wrappers](../../macos/Tests/Ghostty/ConfigTests.swift), [appearance tests](../../macos/Tests/GusttyAppearanceTests.swift)                                                                                   |

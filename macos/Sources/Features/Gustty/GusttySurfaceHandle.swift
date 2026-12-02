@@ -52,8 +52,8 @@ final class GusttySurfaceHandle: GusttyTerminalHandle {
               let window = controller.window else { return false }
         if let session = surface.gusttyForegroundUtility { return await surface.focusUtility(session) }
         // A no-focus split can add a terminal behind the current zoom. An
-        // explicit visit reveals it, just as the mixed-pane focus path does.
-        if controller.gusttyLayout == nil, let zoomed = controller.surfaceTree.zoomed,
+        // explicit visit reveals it.
+        if let zoomed = controller.surfaceTree.zoomed,
            !zoomed.contains(where: { $0 === surface }) {
             controller.surfaceTree = .init(root: controller.surfaceTree.root, zoomed: nil)
         }

@@ -55,10 +55,6 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
     /// until that Space becomes active, rather than joining the fullscreen source.
     private var backgroundWindowSpaceObservation: AnyCancellable?
 
-    /// Consumed by the base initializer's first surface-tree callback, before
-    /// that callback can load the window with an empty terminal projection.
-    private var initialUtility: GusttyUtilityPane?
-
     /// This is set to false by init if the window managed by this controller should not be restorable.
     /// For example, terminals executing custom scripts are not restorable.
     private var restorable: Bool = true
@@ -75,7 +71,6 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
          withBaseConfig base: Ghostty.SurfaceConfiguration? = nil,
          withSurfaceTree tree: SplitTree<Ghostty.SurfaceView>? = nil,
          parent: NSWindow? = nil,
-         utility: GusttyUtilityPane? = nil,
          tabID: UUID = UUID()
     ) {
         // The window we manage is not restorable if we've specified a command
@@ -83,8 +78,7 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         // time of writing this: it'd just restore to a shell in the same directory
         // as the script. We may want to revisit this behavior when we have scrollback
         // restoration.
-        self.restorable = utility == nil && (base?.command ?? "") == ""
-        self.initialUtility = utility
+        self.restorable = (base?.command ?? "") == ""
 
         // Setup our initial derived config based on the current app config
         self.derivedConfig = DerivedConfig(ghostty.config)
@@ -92,7 +86,7 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
             background: ghostty.config.backgroundColor, foreground: ghostty.config.foregroundColor,
             status: ghostty.config.gusttyTheme.agentStatusColors)
 
-        super.init(ghostty, baseConfig: base, surfaceTree: utility == nil ? tree : .init(), tabID: tabID)
+        super.init(ghostty, baseConfig: base, surfaceTree: tree, tabID: tabID)
 
         // Setup our notifications for behaviors
         let center = NotificationCenter.default
@@ -182,48 +176,10 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         DispatchQueue.main.async(execute: workItem)
     }
 
-    /// Convert once, retaining the existing surfaces and split ratios. Old
-    /// terminal-only undo snapshots cannot represent a mixed layout.
-    func ensureGusttyLayout() -> GusttyPaneLayout {
-        if let gusttyLayout { return gusttyLayout }
-        let layout = GusttyPaneLayout(controller: self)
-        gusttyLayout = layout
-        undoManager?.removeAllActions(withTarget: self)
-        layout.synchronize()
-        return layout
-    }
-
-    override func newSplit(at oldView: Ghostty.SurfaceView,
-                           direction: SplitTree<Ghostty.SurfaceView>.NewDirection,
-                           baseConfig config: Ghostty.SurfaceConfiguration? = nil,
-                           focusNewPane: Bool = true) -> Ghostty.SurfaceView? {
-        guard let layout = gusttyLayout else {
-            return super.newSplit(at: oldView, direction: direction, baseConfig: config, focusNewPane: focusNewPane)
-        }
-        let direction: GusttyPaneLayout.Tree.NewDirection = switch direction {
-        case .left: .left
-        case .right: .right
-        case .up: .up
-        case .down: .down
-        }
-        return layout.split(at: oldView.id, utility: nil, direction: direction, config: config, focusNewPane: focusNewPane)?.terminal
-    }
-
     // MARK: Base Controller Overrides
 
     override func surfaceTreeDidChange(from: SplitTree<Ghostty.SurfaceView>, to: SplitTree<Ghostty.SurfaceView>) {
-        // super reads window occlusion, which can synchronously run windowDidLoad.
-        // Install utility content first so it is registered and never mistaken
-        // for an empty terminal tab during that initial window load.
-        if let utility = initialUtility {
-            initialUtility = nil
-            gusttyLayout = GusttyPaneLayout(controller: self, utility: utility)
-        }
         super.surfaceTreeDidChange(from: from, to: to)
-        if let gusttyLayout {
-            gusttyLayout.terminalsDidChange(to: to)
-            return
-        }
 
         // Whenever our surface tree changes in any way (new split, close split, etc.)
         // we want to invalidate our state.
@@ -246,13 +202,6 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         moveFocusFrom oldView: Ghostty.SurfaceView? = nil,
         undoAction: String? = nil
     ) {
-        if let layout = gusttyLayout {
-            surfaceTree = newTree
-            let target = newView.flatMap { layout.pane($0.id)?.id } ?? layout.focusedID
-            if let target { layout.requestFocus(target) }
-            return
-        }
-
         // We have a special case if our tree is empty to close our tab immediately.
         // This makes it so that undo is handled properly.
         if newTree.isEmpty {
@@ -311,10 +260,9 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         _ ghostty: Ghostty.App,
         withBaseConfig baseConfig: Ghostty.SurfaceConfiguration? = nil,
         withParent explicitParent: NSWindow? = nil,
-        utility: GusttyUtilityPane? = nil,
         focusNewWindow: Bool = true
     ) -> TerminalController {
-        let c = TerminalController.init(ghostty, withBaseConfig: baseConfig, utility: utility)
+        let c = TerminalController.init(ghostty, withBaseConfig: baseConfig)
 
         // Get our parent. Our parent is the one explicitly given to us,
         // otherwise the focused terminal, otherwise an arbitrary one.
@@ -380,7 +328,7 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         }
 
         // Setup our undo
-        if utility == nil, let undoManager = c.undoManager {
+        if let undoManager = c.undoManager {
             undoManager.setActionName("New Window")
             undoManager.registerUndo(
                 withTarget: c,
@@ -490,7 +438,6 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         _ ghostty: Ghostty.App,
         from parent: NSWindow? = nil,
         withBaseConfig baseConfig: Ghostty.SurfaceConfiguration? = nil,
-        utility: GusttyUtilityPane? = nil,
         focusNewTab: Bool = true
     ) -> TerminalController? {
         // Making sure that we're dealing with a TerminalController. If not,
@@ -498,7 +445,7 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         guard let parent,
               let parentController = parent.windowController as? TerminalController else {
             guard focusNewTab else { return nil }
-            return newWindow(ghostty, withBaseConfig: baseConfig, withParent: parent, utility: utility)
+            return newWindow(ghostty, withBaseConfig: baseConfig, withParent: parent)
         }
 
         // Background creation must stay in the requested native window. A
@@ -520,8 +467,7 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         }
 
         // Create a new window and add it to the parent
-        let controller = TerminalController.init(ghostty, withBaseConfig: baseConfig,
-                                                 utility: utility)
+        let controller = TerminalController.init(ghostty, withBaseConfig: baseConfig)
         controller.isBackgroundOpaque = parentController.isBackgroundOpaque
         guard let window = controller.window else { return controller }
         if !focusNewTab, window.tabbingMode == .disallowed {
@@ -613,7 +559,7 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         }
 
         // Setup our undo
-        if utility == nil, let undoManager = parentController.undoManager {
+        if let undoManager = parentController.undoManager {
             undoManager.setActionName("New Tab")
             undoManager.registerUndo(
                 withTarget: controller,
@@ -673,7 +619,7 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
     private func syncRestoration(_ config: Ghostty.Config) {
         guard isWindowLoaded, let window else { return }
         // Setting all three of these is required for restoration to work.
-        window.isRestorable = restorable && gusttyLayout == nil && config.windowSaveState != "never"
+        window.isRestorable = restorable && config.windowSaveState != "never"
         window.restorationClass = TerminalWindowRestoration.self
         window.identifier = .init(String(describing: TerminalWindowRestoration.self))
     }
@@ -746,7 +692,7 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         guard let window = window as? TerminalWindow else { return }
 
         // Sync our zoom state for splits
-        window.surfaceIsZoomed = gusttyLayout?.tree.isZoomed ?? surfaceTree.isZoomed
+        window.surfaceIsZoomed = surfaceTree.isZoomed
 
         // Set the font for the window and tab titles.
         if let titleFontName = surfaceConfig.windowTitleFontFamily {
@@ -797,11 +743,6 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         _ node: SplitTree<Ghostty.SurfaceView>.Node,
         withConfirmation: Bool = true
     ) {
-        if gusttyLayout != nil {
-            super.closeSurface(node, withConfirmation: withConfirmation)
-            return
-        }
-
         // If this isn't the root then we're dealing with a split closure.
         if surfaceTree.root != node {
             super.closeSurface(node, withConfirmation: withConfirmation)
@@ -1181,7 +1122,7 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
     /// The current undo state for this controller
     var undoState: UndoState? {
         guard let window else { return nil }
-        guard gusttyLayout == nil, !surfaceTree.isEmpty else { return nil }
+        guard !surfaceTree.isEmpty else { return nil }
         return .init(
             frame: window.frame,
             surfaceTree: surfaceTree,
@@ -1202,8 +1143,6 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         super.windowDidLoad()
         guard let window else { return }
         GusttyWindowController.shared.register(self)
-        gusttyLayout?.synchronize()
-        if gusttyLayout != nil { focusedSurfaceDidChange(to: nil) }
 
         // I copy this because we may change the source in the future but also because
         // I regularly audit our codebase for "ghostty.config" access because generally
@@ -1247,7 +1186,7 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         // intrinsicContentSize returns the correct value immediately,
         // without waiting for @FocusedValue to propagate through the
         // SwiftUI focus chain.
-        container.initialContentSize = gusttyLayout == nil ? focusedSurface?.initialSize : NSSize(width: 760, height: 460)
+        container.initialContentSize = focusedSurface?.initialSize
         if GusttyWindowController.showsSidebar {
             container.initialContentSize?.width += ghostty.gusttyConfiguration.appearance.sidebarWidth + 1
         }
@@ -1404,8 +1343,6 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
     }
 
     override func windowWillClose(_ notification: Notification) {
-        if let gusttyLayout { undoManager?.removeAllActions(withTarget: gusttyLayout) }
-        GusttyPaneRegistry.shared.removeAll(ownerID: gusttyTabID)
         GusttyWindowController.shared.unregister(self)
         super.windowWillClose(notification)
         cancelPendingInitialPresentation()
@@ -1446,12 +1383,6 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         super.windowDidBecomeKey(notification)
         self.relabelTabs()
         self.fixTabBar()
-        if let layout = gusttyLayout, let id = layout.focusedID {
-            DispatchQueue.main.async { [weak self, weak layout] in
-                guard self?.window?.isKeyWindow == true, let layout, layout.focusedID == id else { return }
-                layout.requestFocus(id)
-            }
-        }
     }
 
     override func windowDidMove(_ notification: Notification) {
@@ -1496,18 +1427,12 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
     // MARK: First Responder
 
     @IBAction func newWindow(_ sender: Any?) {
-        guard let surface = focusedSurface?.surface else {
-            if gusttyLayout != nil { _ = Self.newWindow(ghostty) }
-            return
-        }
+        guard let surface = focusedSurface?.surface else { return }
         ghostty.newWindow(surface: surface)
     }
 
     @IBAction func newTab(_ sender: Any?) {
-        guard let surface = focusedSurface?.surface else {
-            if gusttyLayout != nil { _ = Self.newTab(ghostty, from: window) }
-            return
-        }
+        guard let surface = focusedSurface?.surface else { return }
         ghostty.newTab(surface: surface)
     }
 
@@ -1719,10 +1644,6 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
     // MARK: - TerminalViewDelegate
 
     override func focusedSurfaceDidChange(to: Ghostty.SurfaceView?) {
-        if let to, let layout = gusttyLayout {
-            guard to.isFirstResponder else { return }
-            layout.didFocus(to.id)
-        }
         rememberFocusedSurface(to: to)
     }
 

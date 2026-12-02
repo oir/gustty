@@ -176,18 +176,6 @@ final class GusttyWindowsUITests: GhosttyCustomConfigCase {
         XCTAssertEqual(redone["isKey"] as? Bool, false)
         XCTAssertEqual(redone["isFullscreen"] as? Bool, false)
         XCTAssertEqual(try window(windowID)["isKey"] as? Bool, true)
-
-        // Creation must preserve the native utility field editor as well.
-        _ = try cli(["panes", "add-tasks", windowID])
-        let draft = sourceWindow.textFields["gustty-tasks-draft"]
-        XCTAssertTrue(draft.waitForExistence(timeout: 10))
-        draft.click()
-        app.typeText("Window draft")
-        _ = try create()
-        app.typeText(" retained\n")
-        let items = try XCTUnwrap(cli(["tasks", "list"])["tasks"] as? [[String: Any]])
-        XCTAssertTrue(items.contains { $0["title"] as? String == "Window draft retained" })
-        capture(sourceWindow, "window-creation-03-utility-editor")
         XCTAssertEqual(try String(contentsOf: pidFile, encoding: .utf8), pid)
         XCTAssertEqual(try agent(agentID, binary, socket)["terminalID"] as? String, original)
 
@@ -282,6 +270,7 @@ final class GusttyWindowsUITests: GhosttyCustomConfigCase {
         waitUntil { (try? window(windowID)["tabIDs"] as? [String])?.count == tabsBeforeRedo.count + 1 }
         XCTAssertEqual(try window(windowID)["selectedTabID"] as? String, tabID)
         let recreated = try XCTUnwrap((window(windowID)["tabIDs"] as? [String])?.first { !tabsBeforeRedo.contains($0) })
+        capture(app.windows.firstMatch, "tab-creation-02-background-undo-redo")
 
         // A minimized native window keeps its selected tab and stays minimized.
         let other = try cli(["windows", "create"])
@@ -297,39 +286,23 @@ final class GusttyWindowsUITests: GhosttyCustomConfigCase {
         XCTAssertEqual(try window(windowID)["isKey"] as? Bool, true)
         app.typeText("kept\n")
         gusttyWaitForText("ECHO: background-kept", in: app.windows.firstMatch.textViews.firstMatch)
-        capture(app.windows.firstMatch, "tab-creation-02-minimized-window")
-
-        // Native utility fields keep the shared field editor and their draft.
-        let tasks = try cli(["panes", "add-tasks", windowID])
-        let tasksTab = try XCTUnwrap(tasks["tabID"] as? String)
-        let draft = app.windows.firstMatch.textFields["gustty-tasks-draft"]
-        XCTAssertTrue(draft.waitForExistence(timeout: 10))
-        draft.click()
-        app.typeText("Draft")
-        _ = try create(windowID)
-        XCTAssertEqual(try window(windowID)["selectedTabID"] as? String, tasksTab)
-        app.typeText(" retained\n")
-        let items = try XCTUnwrap(cli(["tasks", "list"])["tasks"] as? [[String: Any]])
-        XCTAssertTrue(items.contains { $0["title"] as? String == "Draft retained" })
-        capture(app.windows.firstMatch, "tab-creation-03-utility-field-editor")
+        capture(app.windows.firstMatch, "tab-creation-03-minimized-window")
 
         // Requests while another app is active never reactivate Gustty.
         XCUIApplication(bundleIdentifier: "com.apple.finder").activate()
         XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5))
         _ = try create(windowID)
         XCTAssertEqual(app.state, .runningBackground)
-        XCTAssertEqual(try window(windowID)["selectedTabID"] as? String, tasksTab)
+        XCTAssertEqual(try window(windowID)["selectedTabID"] as? String, tabID)
         app.activate()
-        // Ghostty's fullscreen shortcut routes through a terminal surface.
-        // Establish native fullscreen there before returning to the utility.
         _ = try cli(["panes", "focus", focused])
         app.typeKey("f", modifierFlags: [.command, .control])
         waitUntil { (try? window(windowID)["isFullscreen"] as? Bool) == true }
-        _ = try cli(["tabs", "focus", tasksTab])
+        _ = try cli(["tabs", "focus", tabID])
         _ = try create(windowID)
-        XCTAssertEqual(try window(windowID)["selectedTabID"] as? String, tasksTab)
+        XCTAssertEqual(try window(windowID)["selectedTabID"] as? String, tabID)
         XCTAssertEqual(try window(windowID)["isFullscreen"] as? Bool, true)
-        let fullscreen = app.windows.containing(.textField, identifier: "gustty-tasks-draft").firstMatch
+        let fullscreen = app.windows.firstMatch
         capture(fullscreen, "tab-creation-04-fullscreen")
 
         // Explicit focus reveals the background terminal in its requested folder.

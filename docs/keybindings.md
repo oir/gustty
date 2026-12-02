@@ -51,8 +51,8 @@ agent, the shortcut is consumed without moving focus or sending terminal input.
 ## Back to Terminal
 
 Use **Window → Back to Terminal** to dismiss the focused foreground utility and
-reveal its shell. This works for built-in utilities and native extensions,
-including restored extensions. It preserves the terminal pane and its shell;
+reveal its shell. This works for native extensions, including restored
+extensions. It preserves the terminal pane and its shell;
 any waiting utility command finishes with status `0`, as with the toolbar button.
 
 The action is `back_to_terminal`, with no default shortcut. For example:
@@ -63,8 +63,7 @@ gustty-keybind = super+shift+enter=back_to_terminal
 
 Reload configuration to apply it; the Window menu shows the configured shortcut.
 It applies only while a foreground utility has focus, including its text editor
-or toolbar. In a normal terminal or a standalone utility pane with no underlying
-terminal, the shortcut falls through normally. The handled press, repeats and
+or toolbar. In a normal terminal, the shortcut falls through normally. The handled press, repeats and
 release cannot leak into the revealed shell. Like the toolbar button, this asks
 before discarding changes reported by an extension. Cancel keeps it open. The
 host does not save drafts; an extension can provide its own save-and-return

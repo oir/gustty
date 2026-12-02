@@ -59,13 +59,9 @@ class BaseTerminalController: NSWindowController,
         }
     }
 
-    /// Present only after a regular tab starts hosting native utility panes.
-    @Published var gusttyLayout: GusttyPaneLayout?
-
-    var hasSplitPanes: Bool { gusttyLayout?.tree.isSplit ?? surfaceTree.isSplit }
+    var hasSplitPanes: Bool { surfaceTree.isSplit }
 
     func canFocusSplit(from surface: Ghostty.SurfaceView, direction: Ghostty.SplitFocusDirection) -> Bool {
-        if let gusttyLayout { return gusttyLayout.focusTarget(from: surface.id, direction: direction) != nil }
         guard let node = surfaceTree.find(id: surface.id) else { return false }
         return surfaceTree.focusTarget(for: direction.toSplitTreeFocusDirection(), from: node) != nil
     }
@@ -348,10 +344,6 @@ class BaseTerminalController: NSWindowController,
         guard surfaceTree.contains(view) else { return }
 
         GusttySplitFocus.supersede(in: window)
-        if let gusttyLayout {
-            gusttyLayout.requestFocus(view.id)
-            return
-        }
 
         // Move focus to the target surface and activate the window/app
         DispatchQueue.main.async {
@@ -743,7 +735,6 @@ class BaseTerminalController: NSWindowController,
         // Check if target surface is in current controller's tree
         guard surfaceTree.contains(target) else { return }
 
-        if let gusttyLayout { gusttyLayout.equalize(); return }
         // Equalize the splits
         surfaceTree = surfaceTree.equalized()
     }
@@ -756,11 +747,6 @@ class BaseTerminalController: NSWindowController,
         // Get the direction from the notification
         guard let directionAny = notification.userInfo?[Ghostty.Notification.SplitDirectionKey] else { return }
         guard let direction = directionAny as? Ghostty.SplitFocusDirection else { return }
-
-        if let gusttyLayout {
-            gusttyLayout.moveFocus(from: target.id, direction: direction)
-            return
-        }
 
         // Find the node for the target surface
         guard let targetNode = surfaceTree.root?.node(view: target) else { return }
@@ -790,8 +776,6 @@ class BaseTerminalController: NSWindowController,
         // The target must be within our tree
         guard let target = notification.object as? Ghostty.SurfaceView else { return }
         guard let targetNode = surfaceTree.root?.node(view: target) else { return }
-
-        if let gusttyLayout { gusttyLayout.toggleZoom(target.id); return }
 
         // Toggle the zoomed state
         if surfaceTree.zoomed == targetNode {
@@ -827,11 +811,6 @@ class BaseTerminalController: NSWindowController,
 
         guard let amountAny = notification.userInfo?[Ghostty.Notification.ResizeSplitAmountKey] else { return }
         guard let amount = amountAny as? UInt16 else { return }
-
-        if let gusttyLayout {
-            gusttyLayout.resize(from: target.id, direction: direction, amount: amount)
-            return
-        }
 
         // Convert Ghostty.SplitResizeDirection to SplitTree.Spatial.Direction
         let spatialDirection: SplitTree<Ghostty.SurfaceView>.Spatial.Direction
@@ -943,10 +922,6 @@ class BaseTerminalController: NSWindowController,
 
         // Important to cancel any prior subscriptions
         focusedSurfaceCancellables = []
-        if let layout = gusttyLayout, let id = layout.focusedID, let utility = layout.pane(id)?.utility {
-            titleDidChange(to: utility.title)
-            return
-        }
 
         // Setup our title listener. If we have a focused surface we always use that.
         // Otherwise, we try to use our last focused surface. In either case, we only
@@ -1018,7 +993,6 @@ class BaseTerminalController: NSWindowController,
         case .resize(let resize):
             splitDidResize(node: resize.node, to: resize.ratio)
         case .drop(let drop):
-            if let gusttyLayout { gusttyLayout.drop(drop); return }
             splitDidDrop(source: drop.payload, destination: drop.destination, zone: drop.zone)
         }
     }
@@ -1381,10 +1355,6 @@ class BaseTerminalController: NSWindowController,
     // MARK: First Responder
 
     @IBAction func close(_ sender: Any) {
-        if let layout = gusttyLayout, let id = layout.focusedID {
-            layout.close(id)
-            return
-        }
         guard let surface = focusedSurface?.surface else { return }
         ghostty.requestClose(surface: surface)
     }
@@ -1410,43 +1380,26 @@ class BaseTerminalController: NSWindowController,
     }
 
     @IBAction func splitRight(_ sender: Any) {
-        if let layout = gusttyLayout, let id = layout.focusedID {
-            layout.split(at: id, utility: nil, direction: .right)
-            return
-        }
         guard let surface = focusedSurface?.surface else { return }
         ghostty.split(surface: surface, direction: GHOSTTY_SPLIT_DIRECTION_RIGHT)
     }
 
     @IBAction func splitLeft(_ sender: Any) {
-        if let layout = gusttyLayout, let id = layout.focusedID {
-            layout.split(at: id, utility: nil, direction: .left)
-            return
-        }
         guard let surface = focusedSurface?.surface else { return }
         ghostty.split(surface: surface, direction: GHOSTTY_SPLIT_DIRECTION_LEFT)
     }
 
     @IBAction func splitDown(_ sender: Any) {
-        if let layout = gusttyLayout, let id = layout.focusedID {
-            layout.split(at: id, utility: nil, direction: .down)
-            return
-        }
         guard let surface = focusedSurface?.surface else { return }
         ghostty.split(surface: surface, direction: GHOSTTY_SPLIT_DIRECTION_DOWN)
     }
 
     @IBAction func splitUp(_ sender: Any) {
-        if let layout = gusttyLayout, let id = layout.focusedID {
-            layout.split(at: id, utility: nil, direction: .up)
-            return
-        }
         guard let surface = focusedSurface?.surface else { return }
         ghostty.split(surface: surface, direction: GHOSTTY_SPLIT_DIRECTION_UP)
     }
 
     @IBAction func splitZoom(_ sender: Any) {
-        if let layout = gusttyLayout, let id = layout.focusedID { layout.toggleZoom(id); return }
         guard let surface = focusedSurface?.surface else { return }
         ghostty.splitToggleZoom(surface: surface)
     }
@@ -1476,49 +1429,31 @@ class BaseTerminalController: NSWindowController,
     }
 
     @IBAction func equalizeSplits(_ sender: Any) {
-        if let gusttyLayout { gusttyLayout.equalize(); return }
         guard let surface = focusedSurface?.surface else { return }
         ghostty.splitEqualize(surface: surface)
     }
 
     @IBAction func moveSplitDividerUp(_ sender: Any) {
-        if let layout = gusttyLayout, let id = layout.focusedID {
-            layout.resize(from: id, direction: .up, amount: 10)
-            return
-        }
         guard let surface = focusedSurface?.surface else { return }
         ghostty.splitResize(surface: surface, direction: .up, amount: 10)
     }
 
     @IBAction func moveSplitDividerDown(_ sender: Any) {
-        if let layout = gusttyLayout, let id = layout.focusedID {
-            layout.resize(from: id, direction: .down, amount: 10)
-            return
-        }
         guard let surface = focusedSurface?.surface else { return }
         ghostty.splitResize(surface: surface, direction: .down, amount: 10)
     }
 
     @IBAction func moveSplitDividerLeft(_ sender: Any) {
-        if let layout = gusttyLayout, let id = layout.focusedID {
-            layout.resize(from: id, direction: .left, amount: 10)
-            return
-        }
         guard let surface = focusedSurface?.surface else { return }
         ghostty.splitResize(surface: surface, direction: .left, amount: 10)
     }
 
     @IBAction func moveSplitDividerRight(_ sender: Any) {
-        if let layout = gusttyLayout, let id = layout.focusedID {
-            layout.resize(from: id, direction: .right, amount: 10)
-            return
-        }
         guard let surface = focusedSurface?.surface else { return }
         ghostty.splitResize(surface: surface, direction: .right, amount: 10)
     }
 
     private func splitMoveFocus(direction: Ghostty.SplitFocusDirection) {
-        if let layout = gusttyLayout, let id = layout.focusedID { layout.moveFocus(from: id, direction: direction); return }
         guard let surface = focusedSurface?.surface else { return }
         ghostty.splitMoveFocus(surface: surface, direction: direction)
     }

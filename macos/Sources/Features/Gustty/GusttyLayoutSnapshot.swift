@@ -1,7 +1,7 @@
 import AppKit
 
 /// A value-only view of the app's existing tree, including leaves hidden by zoom.
-/// Reading a layout never installs a mixed host or takes ownership of surfaces.
+/// Reading a layout does not change it or take ownership of surfaces.
 struct GusttyLayoutSnapshot: Codable, Equatable, Sendable {
     struct Pane: Codable, Equatable, Sendable {
         let id: UUID
@@ -69,17 +69,6 @@ extension GusttyLayoutSnapshot {
         func focused(_ view: Ghostty.SurfaceView) -> Bool {
             GusttyPaneRegistry.shared.foregroundInfo(for: view.id)?.isFocused
                 ?? (NSApp.isActive && controller.window?.isKeyWindow == true && view.isFirstResponder)
-        }
-        if let layout = controller.gusttyLayout {
-            let focusedID = layout.tree.first { pane in
-                pane.terminal.map(focused) ?? pane.utility?.isFocused ?? false
-            }?.id
-            return .init(tree: layout.tree, tab: tab, selectedPaneID: layout.focusedID, focusedPaneID: focusedID) { pane in
-                if let view = pane.terminal { return describe(view) }
-                // Every GusttyPane is constructed with either a terminal or a utility.
-                let utility = pane.utility!
-                return .init(id: pane.id, kind: utility.kind.paneKind, title: utility.title)
-            }
         }
         return .init(tree: controller.surfaceTree, tab: tab, selectedPaneID: controller.focusedSurface?.id,
                      focusedPaneID: controller.surfaceTree.first(where: focused)?.id, describe: describe)

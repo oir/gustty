@@ -348,7 +348,7 @@ pane focus visits its native content. Opt-in native extensions save a bounded
 per-view JSON snapshot plus installed name/identifier in the existing surface
 archive. The optional V3 methods and state-changed callback are documented in
 [the extension contract](../../docs/extensions.md#optional-window-restoration).
-Extensions without restoration callbacks and built-in utilities do not save foreground UI state.
+Extensions without restoration callbacks do not save foreground UI state.
 
 After the restored controller loads its window, each surface consumes its saved
 extension record once. Loading rechecks installation approval and expected bundle
@@ -391,7 +391,7 @@ inspection never swaps resident code. Failed handshakes retain their diagnostic
 and are not retried in the same process. The catalog includes keybinding action
 selectors and belongs to the loaded version. This adds no SDK requirements.
 
-The foreground client sends short `utility.open-*`/`utility.status` requests,
+The foreground client sends short `utility.open-named` and `utility.status` requests,
 polling at 200 ms while active. A failed status request gets up to three socket
 attempts, with 200 ms between attempts; open requests are never retried.
 It never holds one of the socket server's handler slots for the utility's

@@ -6,7 +6,7 @@ enum GusttyExtensionName {
         name.range(of: #"\A[a-z][a-z0-9_-]{0,63}\z"#, options: .regularExpression) != nil
     }
 
-    static func isReserved(_ name: String) -> Bool { ["agenda", "tasks", "list", "inspect", "invoke"].contains(name) }
+    static func isReserved(_ name: String) -> Bool { ["list", "inspect", "invoke"].contains(name) }
 }
 
 /// Installation is a local UI operation, never a control-socket command.

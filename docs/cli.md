@@ -46,7 +46,7 @@ if requested; the diagnostic never sends a prompt on your behalf.
 **Help → Check Focused Pane Integrations…** presents the same checks
 for the focused pane. The dialog's **Pane** selector lets you inspect another
 pane in that window. Refresh runs only `--version`
-subprocesses and reads app observations. It preserves tasks, layout, attention
+subprocesses and reads app observations. It preserves extension data, layout, attention
 and settings. `integrations report-shell` is a private shell-resource command,
 not an installer or hook-repair operation.
 
@@ -113,7 +113,7 @@ draft and pane zoom, including when targeting another window. The response's
 `tabID` identifies the new tab; use `tabs focus` to visit it later. `--directory`
 and `--no-focus` may appear in either order. This requires native tabs; a titlebar
 or fullscreen mode that cannot host tabs returns `create_failed` instead of
-creating a separate window. Utility creation still focuses its new content.
+creating a separate window.
 
 ## Panes and splits
 
@@ -121,27 +121,22 @@ creating a separate window. Utility creation still focuses its new content.
 "$GUSTTY_CLI" +gustty panes list
 "$GUSTTY_CLI" +gustty panes inspect PANE_UUID
 "$GUSTTY_CLI" +gustty panes focus PANE_UUID
-"$GUSTTY_CLI" +gustty panes add-agenda WINDOW_UUID
-"$GUSTTY_CLI" +gustty panes add-tasks WINDOW_UUID
-"$GUSTTY_CLI" +gustty panes split-agenda PANE_UUID right
-"$GUSTTY_CLI" +gustty panes split-tasks PANE_UUID right
 "$GUSTTY_CLI" +gustty panes split-terminal PANE_UUID down
 "$GUSTTY_CLI" +gustty panes split-terminal PANE_UUID right --no-focus
 "$GUSTTY_CLI" +gustty panes zoom PANE_UUID
 "$GUSTTY_CLI" +gustty panes equalize PANE_UUID
 ```
 
-`panes list` includes `terminal`, `agenda` and `tasks` records with pane, tab and
-window IDs. Terminal pane IDs equal the terminal IDs. `focus` selects the pane
-and its window, revealing it if another pane is zoomed. `add-agenda` and
-`add-tasks` create a utility tab in the specified window.
+`panes list` includes `terminal` and `extension` records with pane, tab and
+window IDs. Each pane keeps its terminal ID while an extension is open. `focus`
+selects the pane and its window, revealing it if another pane is zoomed.
 
 Splits require an explicit target and one of `left`, `right`, `up` or `down`.
 The new pane receives focus by default. `split-terminal ... --no-focus` creates
 the terminal without activating its window/tab or selecting the new pane. It
 preserves pending input and zoom; the new pane may be hidden by zoom until
-visited. This also works beside a utility in a mixed tab. The response identifies
-the created pane. Utility splits do not accept `--no-focus`.
+visited. This also works while an extension has focus. The response identifies
+the created pane.
 
 `zoom` toggles the addressed pane's zoom; `equalize` equalizes its tab.
 
@@ -200,12 +195,6 @@ Cross-tab moves are not undoable yet. They clear the two affected tabs' layout
 Undo/Redo history, so old snapshots cannot reclaim the transferred pane; other
 tabs retain their history. This also removes those tabs' old creation/closure
 undo entries. Same-tab edits remain undoable.
-
-In mixed tabs, adding, closing or transferring a pane clears that tab's
-layout-edit Undo/Redo history. Other tabs retain their history. Adding the first
-utility clears terminal-only split history, which cannot represent utilities.
-Utility creation/removal cannot be undone; ordinary terminal-only tabs keep
-Ghostty's existing split Undo/Redo behavior.
 
 ## Closing panes, tabs and windows
 
@@ -267,11 +256,12 @@ Custom entries have `source: "custom"` and use their supplied name as the label.
 
 ## Foreground utilities
 
-In a Gustty terminal, run:
+Install a [native extension](extensions.md) through **Gustty → Install Extension…**,
+then open it from a Gustty terminal using its bundle filename without `.gustty`.
+For the separately built sample:
 
 ```sh
-"$GUSTTY_CLI" +gustty utility tasks
-"$GUSTTY_CLI" +gustty utility agenda
+"$GUSTTY_CLI" +gustty utility session-tasks
 ```
 
 The native utility fills the current pane while the command waits. **Back to
@@ -283,22 +273,21 @@ redirected input/output and background jobs return a usage error. Diagnostics
 go to stderr; successful foreground commands produce no JSON.
 
 The pane keeps its terminal UUID. `panes list`, `panes inspect` and `tabs layout`
-report the visible utility kind; `terminals list` still reports the underlying
-terminal. `panes focus` visits the utility, while `terminals focus` ends it and
-reveals the terminal. Existing Agenda/Tasks data commands also work with these
-panes. `panes close` and **Command-W** close the entire pane, including its shell.
+report the visible extension; `terminals list` still reports the underlying
+terminal. `panes focus` visits the extension, while `terminals focus` dismisses
+it if it has no unsaved changes. **Back to Terminal** asks before discarding
+changes. `panes close` and **Command-W** close the entire pane, including its shell.
 
-Native tab switches, splits, zoom, resize and pane moves preserve the utility.
-The utility ends if its waiting command exits. There is no separate runtime;
-quitting Gustty ends it, and terminal restoration does not replay the utility
-command. Use the direct `panes add-*`/`split-*` commands for a utility without an
-underlying terminal.
+Native tab switches, splits, zoom, resize and pane moves preserve the extension.
+If its waiting command exits, a clean extension closes; one reporting unsaved
+changes stays open. Extensions can opt into [window restoration](extensions.md#optional-window-restoration)
+to reopen their views over new shells after relaunch. The original utility
+command is not replayed.
 
-Install native extensions through **Gustty > Install Extension…**, then launch
-with `utility NAME`, where NAME is the bundle filename without `.gustty`.
-`utility list` returns built-ins and installed names/kinds without loading code
-or changing focus. Installation approval is required for each bundle version;
-the CLI and control socket cannot approve extensions or load arbitrary paths.
+`utility list` returns installed names and kinds without loading code or changing
+focus. It is empty until you install an extension. Installation approval is
+required for each bundle version; the CLI and control socket cannot approve
+extensions or load arbitrary paths.
 
 Inspect an approved native extension without loading its code:
 
@@ -317,46 +306,6 @@ data means no catalog is loaded; an empty array means no configurable actions.
 No terminal UUID or TTY is required. Errors use JSON and exit status 1; native
 load failures also include `extensionInfo.loadError`. See
 [inspection details](extensions.md#inspecting-versions-and-actions).
-
-## Agenda
-
-```sh
-"$GUSTTY_CLI" +gustty agenda list
-"$GUSTTY_CLI" +gustty agenda list YYYY-MM-DD
-"$GUSTTY_CLI" +gustty agenda inspect AGENDA_PANE_UUID
-"$GUSTTY_CLI" +gustty agenda date AGENDA_PANE_UUID YYYY-MM-DD
-"$GUSTTY_CLI" +gustty agenda open AGENDA_PANE_UUID EVENT_UUID
-```
-
-`list` returns shared events for a date, using sample Today by default. `inspect`
-returns a pane's date, events and optional `selectedEventID`. Both preserve focus.
-`date` changes only that pane's day and clears selection when the day changes,
-without revealing its tab or taking focus. `open` selects the event, navigates
-to its date, and focuses the pane/window. Invalid dates, IDs and closed panes
-leave selection and focus unchanged. Dates must be Gregorian `YYYY-MM-DD` values.
-
-Responses include `sampleData: true`, `timeZone`, `today`, `date`, and events
-with stable UUIDs, local `startTime`/`endTime` in `HH:mm`, titles, locations and
-notes. The catalog anchors Today and its local time zone on first use in each
-app session, with events on that day and adjacent days. Other dates are empty.
-New panes start with their own date and selection.
-
-## Tasks
-
-```sh
-"$GUSTTY_CLI" +gustty tasks list
-"$GUSTTY_CLI" +gustty tasks add "Review the changes"
-"$GUSTTY_CLI" +gustty tasks complete TASK_UUID
-"$GUSTTY_CLI" +gustty tasks reopen TASK_UUID
-```
-
-All four commands preserve focus, including pending terminal input and task-field
-drafts. They work without an open task pane. `list` returns `tasks`; mutations
-return `task`, with `id`, `title` and `isComplete`. Completion/reopening are
-idempotent. Titles are trimmed and must contain 1–200 characters without control
-characters; the session is limited to 1,000 tasks. Invalid titles, unknown IDs
-and malformed arguments leave the list unchanged. Task data is shared across
-panes/windows and clears when Gustty quits.
 
 ## Endpoint and errors
 
@@ -398,7 +347,7 @@ Layout and data responses are JSON on stdout with `version: 1`, `ok`,
 command-specific fields, or an `error` object with `code` and `message`.
 Window/tab creation can succeed even if moving or preserving keyboard focus
 fails. Such a response has `ok: false` and `focus_failed`, but still includes
-the created `tabID` and available window, tab and utility-pane details. Inspect
+the created `tabID` and available window and tab details. Inspect
 those IDs instead of repeating the creation command.
 Busy listeners return `server_busy` before dispatching the command. The CLI
 retries those responses within its original timeout; it does not replay commands

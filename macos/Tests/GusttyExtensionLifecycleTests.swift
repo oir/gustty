@@ -204,7 +204,7 @@ struct GusttyExtensionLifecycleTests {
             } else {
                 #expect(store.execute(.openNamed(terminal: terminals[index].id, name: "fixture", process: getpid(), token: UUID())).ok)
             }
-            return try #require(hosts[index].gusttyForegroundUtility?.pane as? GusttyNativeExtensionPane)
+            return try #require(hosts[index].gusttyForegroundUtility?.pane)
         }
 
         func waitForPrompt() async throws {

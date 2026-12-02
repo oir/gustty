@@ -69,6 +69,5 @@ message, though tracking can continue. Gustty doesn't replay prompts, picker,
 continue or fork actions, or worktree creation. Claude's compatibility with real
 sessions remains experimental.
 
-Native utility tabs remain session-only. Terminals covered by foreground
-utilities can still be restored. Extensions can also restore their saved UI
-state as described above.
+Terminals covered by foreground utilities can still be restored. Extensions
+can also restore their saved UI state as described above.

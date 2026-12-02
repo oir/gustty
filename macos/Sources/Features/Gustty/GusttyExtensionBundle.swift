@@ -13,7 +13,7 @@ struct GusttyExtensionBundle: Codable, Equatable, Sendable {
     static func inspect(_ url: URL) throws -> Self {
         let name = url.deletingPathExtension().lastPathComponent
         guard url.pathExtension == "gustty", GusttyExtensionName.isValid(name), !GusttyExtensionName.isReserved(name) else {
-            throw failure("Name the bundle with 1–64 lowercase letters, digits, underscores or hyphens, starting with a letter (for example session-tasks.gustty). Built-in utility names are reserved")
+            throw failure("Name the bundle with 1–64 lowercase letters, digits, underscores or hyphens, starting with a letter (for example session-tasks.gustty). The command names list, inspect and invoke are reserved")
         }
         let manager = FileManager.default
         var hasher = SHA256(), bytes = 0, entries = 0

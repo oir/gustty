@@ -22,19 +22,10 @@ enum GusttyPaneTransfer {
     }
 
     @MainActor
-    private static func tree(_ controller: TerminalController) -> GusttyPaneLayout.Tree {
-        controller.gusttyLayout?.tree ?? controller.surfaceTree.projectingLeaves { GusttyPane($0) }
-    }
-
-    @MainActor
-    private static func install(_ tree: GusttyPaneLayout.Tree, in controller: TerminalController) {
-        if controller.gusttyLayout != nil || tree.contains(where: { $0.utility != nil }) {
-            controller.ensureGusttyLayout().replaceForTransfer(tree)
-        } else {
-            controller.surfaceTree = tree.projectingLeaves(\.terminal)
-            if controller.focusedSurface.map({ tree.find(id: $0.id) == nil }) == true {
-                controller.rememberFocusedSurface(to: tree.first?.terminal)
-            }
+    private static func install(_ tree: SplitTree<Ghostty.SurfaceView>, in controller: TerminalController) {
+        controller.surfaceTree = tree
+        if controller.focusedSurface.map({ tree.find(id: $0.id) == nil }) == true {
+            controller.rememberFocusedSurface(to: tree.first)
         }
     }
 
@@ -50,14 +41,13 @@ enum GusttyPaneTransfer {
                 return .failure("busy", "Another undoable operation is still completing")
             }
         }
-        let original = tree(source)
-        guard let pane = original.first(where: { $0.id == id }),
-              let view = (pane.terminal as NSView?) ?? pane.utility else {
+        let original = source.surfaceTree
+        guard let view = original.first(where: { $0.id == id }) else {
             return .failure("pane_not_found", "No live source pane with that ID")
         }
-        let updated: (source: GusttyPaneLayout.Tree, destination: GusttyPaneLayout.Tree)
+        let updated: (source: SplitTree<Ghostty.SurfaceView>, destination: SplitTree<Ghostty.SurfaceView>)
         do {
-            updated = try applying(id, from: original, to: tree(destination), beside: targetID, direction: direction)
+            updated = try applying(id, from: original, to: destination.surfaceTree, beside: targetID, direction: direction)
         } catch {
             return .failure("layout_edit_failed", "The source or destination layout is unavailable")
         }
@@ -65,11 +55,10 @@ enum GusttyPaneTransfer {
         let followsPane = preservedFocus.containsInput(in: view)
 
         // Unlike a geometry-only edit, this changes both owners' membership.
-        // Old native/mixed snapshots must never reclaim a transferred surface.
+        // Old layout snapshots must never reclaim a transferred surface.
         // Other tabs' undo targets remain intact. Transfers aren't undoable yet.
         for controller in [source, destination] {
             controller.undoManager?.removeAllActions(withTarget: controller)
-            if let layout = controller.gusttyLayout { controller.undoManager?.removeAllActions(withTarget: layout) }
         }
         // Register the destination before removing the source. Owner-scoped
         // removal then cannot erase the new handle or interrupt agent tracking.
@@ -84,7 +73,7 @@ enum GusttyPaneTransfer {
             if focused.ok {
                 // Foreground utilities travel inside their terminal surface,
                 // but their native pane owns the destination's input responder.
-                let inputPane = (pane.terminal?.gusttyForegroundUtility?.pane as NSView?) ?? view
+                let inputPane = (view.gusttyForegroundUtility?.pane as NSView?) ?? view
                 preserved = await preservedFocus.restoreMovedInput(in: inputPane)
             } else { preserved = false }
         } else {
