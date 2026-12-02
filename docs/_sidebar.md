@@ -1,7 +1,6 @@
 - [Home](/ "Gustty")
 - Getting started
   - [Build and install](getting-started.md)
-  - [Windows and panes](windows-and-panes.md)
 - Configuration
   - [Overview](configuration.md)
   - [Option reference](configuration-reference.md)

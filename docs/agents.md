@@ -25,6 +25,18 @@ foreground color. It follows both mouse and keyboard navigation, regardless of
 agent status. The bar disappears when focus leaves agent terminals and dims when
 the window is inactive. Row backgrounds are shaded only while you hover or press.
 
+## Windows, tabs and panes
+
+The sidebar shows agents from every tab in its window. Tabs keep their native
+dragging, detaching, merging and fullscreen behavior, including the tab bar at
+the top of the screen. When you move a tab, its agents move with it and keep
+running and reporting activity. Quick Terminal doesn't appear in the agent
+overview.
+
+The [CLI reference](cli.md#windows-and-tabs) covers querying and creating windows
+and tabs. Its [layout commands](cli.md#layout-inspection-and-editing) can resize,
+move and swap panes without sending input to their terminals.
+
 ## Status and ordering
 
 By default, `gustty-agent-sort = priority` groups rows into **Needs input**,

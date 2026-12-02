@@ -78,9 +78,7 @@ uncommitted changes; `unknown` means the build couldn't determine the Git revisi
 
 ## App icon
 
-Gustty's icon has three curling gusts inside an inset terminal screen, with
-three window buttons in the corner. Set `gustty-app-icon = light` for the cream
-version.
+Set `gustty-app-icon = light` for the cream version.
 The editable artwork is in [macos/gustty/branding](https://github.com/oir/gustty/tree/main/macos/gustty/branding), and
 [Developing Gustty](https://github.com/oir/gustty/blob/main/macos/gustty/HACKING.md) explains how to regenerate the
 images. You can also supply your own image with `macos-icon = custom` and

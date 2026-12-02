@@ -299,8 +299,6 @@ with `utility NAME`, where NAME is the bundle filename without `.gustty`.
 `utility list` returns built-ins and installed names/kinds without loading code
 or changing focus. Installation approval is required for each bundle version;
 the CLI and control socket cannot approve extensions or load arbitrary paths.
-`gustty-extension = NAME=PATH` and `utility --extension PATH` were removed;
-remove old config entries and install the bundles through the app menu.
 
 Inspect an approved native extension without loading its code:
 

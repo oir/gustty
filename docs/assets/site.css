@@ -88,6 +88,19 @@
   }
 }
 
+.sidebar {
+  scrollbar-color: var(--sidebar-group-title-color) var(--sidebar-bg);
+}
+
+body.sticky .sidebar {
+  overflow-y: auto;
+}
+
+.sidebar::-webkit-scrollbar-track,
+.sidebar:hover::-webkit-scrollbar-track {
+  background: var(--sidebar-bg);
+}
+
 .app-name {
   margin-block: 12px 24px;
 }

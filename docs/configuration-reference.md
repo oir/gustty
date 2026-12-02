@@ -118,8 +118,7 @@ gustty-sidebar-width = 240
 
 `system` uses Gustty's layered icon and follows the macOS icon style you chose:
 Default, Dark, Clear or Tinted. `light` uses the cream-screen alternative, a fixed
-picture that looks the same in every style. The former value `flat` remains an
-alias for `system`.
+picture that looks the same in every style.
 
 ```ini
 gustty-app-icon = light
@@ -253,12 +252,3 @@ gustty-keybind = super+shift+enter=back_to_terminal
 
 Adding a shortcut doesn't remove an existing default. See
 [keybindings](keybindings.md) for actions, scope, conflicts, `unbind`, and resets.
-
-## Removed settings
-
-`gustty-agent-working-indicator` is no longer accepted. Use
-`gustty-agent-status-display = icons`, `text` or `both`; replace the old `spinner`
-value with `icons`.
-
-`gustty-extension` has been removed. Install bundles through
-**Gustty → Install Extension…**; see [native extensions](extensions.md).

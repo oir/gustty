@@ -39,7 +39,7 @@ Start with the [documentation home](docs/README.md).
 
 - [Configuration](docs/configuration.md), [option reference](docs/configuration-reference.md) and [keybindings](docs/keybindings.md)
 - [Agent sidebar](docs/agents.md), [Codex](docs/codex.md), [Claude Code](docs/claude.md) and [custom harnesses](docs/custom-agents.md)
-- [Windows and panes](docs/windows-and-panes.md), [restoration](docs/restoration.md), [utilities](docs/utilities.md) and [extensions](docs/extensions.md)
+- [Windows and panes](docs/agents.md#windows-tabs-and-panes), [restoration](docs/restoration.md), [utilities](docs/utilities.md) and [extensions](docs/extensions.md)
 - [CLI reference](docs/cli.md) and [integration checks](docs/integration-health.md)
 - [Development](macos/gustty/HACKING.md) and [tests](test/gustty/README.md)
 - [Report a security vulnerability privately](SECURITY.md)

@@ -54,9 +54,7 @@ The bundle chooses its visible pane title separately.
 ```
 
 `utility list` shows built-ins and installed extensions without loading their
-code. You don't need a config entry or a reload. The old `gustty-extension`
-setting and `utility --extension PATH` command have been removed. Delete any
-old config entries and install each bundle through the app menu.
+code. You don't need a config entry or a reload.
 
 Gustty makes a copy before asking you to approve installation. Cancelling
 discards the copy. Approval records a fingerprint of the full bundle, including
@@ -178,11 +176,9 @@ extension's release independently of `GusttyUtilityAPIVersion`. They don't need
 to be semantic versions. If you omit them, Gustty won't infer them from the SDK.
 
 Version 3 is required. Adopt `GusttyUtilityExtensionV3`, `GusttyUtilityContextV3`
-and `GusttyThemeV3`, and report `apiVersion = 3`. Rebuild and reinstall existing
-extensions with the current header. Gustty rejects versions 1, 2 and unknown
-versions when reading the manifest, before loading executable code. There is no
-compatibility layer for earlier SDKs. Your extension's restoration schema has its
-own version, independent of the SDK.
+and `GusttyThemeV3`, and report `apiVersion = 3`. Gustty checks the manifest's SDK
+version before loading executable code. Your extension's restoration schema has
+its own version, independent of the SDK.
 
 Define JSON commands using the same model as your UI, and implement
 `handleCommand(_ request: Data, in view: NSView) -> Data`. Gustty passes the target
@@ -279,9 +275,6 @@ doesn't include window transparency or temporary color overrides from terminal
 escape sequences. The sample uses the background, foreground, blue, green and
 red. It lowers the foreground's opacity for secondary text and row fills. The
 host's Back to Terminal toolbar uses the configured background and foreground too.
-
-Theme access requires a current Gustty host and the updated SDK header. Older
-hosts without `context.theme` have no compatibility fallback.
 
 ## Optional configurable actions
 
