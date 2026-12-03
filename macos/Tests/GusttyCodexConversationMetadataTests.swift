@@ -40,7 +40,9 @@ struct GusttyCodexConversationMetadataTests {
         let event = try #require(try GusttyCodexEvent.decodeHook(JSONSerialization.data(withJSONObject: payload), now: 1,
                                                                  configurationDirectory: root.path))
         #expect(event.conversationKind == .side)
-        let encoded = try #require(String(data: JSONEncoder().encode(event), encoding: .utf8))
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .withoutEscapingSlashes
+        let encoded = try #require(String(data: encoder.encode(event), encoding: .utf8))
         #expect(!encoded.contains("transcript") && !encoded.contains("private") && !encoded.contains(root.path))
         payload["hook_event_name"] = "UserPromptSubmit"
         #expect(try GusttyCodexEvent.decodeHook(JSONSerialization.data(withJSONObject: payload), now: 2,
@@ -49,6 +51,51 @@ struct GusttyCodexConversationMetadataTests {
         #expect(try GusttyCodexEvent.decodeHook(JSONSerialization.data(withJSONObject: payload), now: 3)?.conversationKind == .ephemeral)
         payload.removeValue(forKey: "transcript_path")
         #expect(try GusttyCodexEvent.decodeHook(JSONSerialization.data(withJSONObject: payload), now: 4)?.conversationKind == nil)
+    }
+
+    @Test func nullPathsOnlyClassifyLifecycleHooks() {
+        for name in GusttyCodexEvent.names {
+            let kind = GusttyCodexConversationMetadata.kind(["hook_event_name": name, "transcript_path": NSNull()],
+                                                           configurationDirectory: nil)
+            #expect(kind == (["SessionStart", "UserPromptSubmit"].contains(name) ? .ephemeral : nil))
+        }
+    }
+
+    @Test func symlinkedSessionDirectoriesStillClassifyForks() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("gustty-codex-links-\(UUID())")
+        let home = root.appendingPathComponent("home"), storage = root.appendingPathComponent("storage")
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: storage, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        for directory in ["sessions", "archived_sessions"] {
+            let linked = home.appendingPathComponent(directory)
+            try FileManager.default.createSymbolicLink(at: linked, withDestinationURL: storage)
+            let file = linked.appendingPathComponent("rollout-test-\(sessionID).jsonl")
+            for source in ["user", "tui_side_chat"] {
+                try (header(source: source) + Data("\n".utf8)).write(to: file)
+                for path in [file.path, file.resolvingSymlinksInPath().path] {
+                    let kind = GusttyCodexConversationMetadata.kind(["hook_event_name": "SessionStart", "session_id": sessionID,
+                                                                     "transcript_path": path], configurationDirectory: home.path)
+                    #expect(kind == (source == "user" ? .persistent : .side))
+                }
+            }
+        }
+    }
+
+    @Test func headerLimitExcludesTheNewline() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("gustty-codex-limit-\(UUID())")
+        let sessions = root.appendingPathComponent("sessions")
+        try FileManager.default.createDirectory(at: sessions, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = sessions.appendingPathComponent("rollout-test-\(sessionID).jsonl")
+        let input: [String: Any] = ["hook_event_name": "SessionStart", "session_id": sessionID, "transcript_path": file.path]
+        for extra in [0, 1] {
+            var data = try header()
+            data.append(Data(repeating: 32, count: GusttyCodexConversationMetadata.maximumHeaderBytes + extra - data.count))
+            #expect(GusttyCodexConversationMetadata.kind(header: data, sessionID: sessionID) == (extra == 0 ? .persistent : nil))
+            try (data + Data("\nprivate body\n".utf8)).write(to: file)
+            #expect(GusttyCodexConversationMetadata.kind(input, configurationDirectory: root.path) == (extra == 0 ? .persistent : nil))
+        }
     }
 
     @Test func metadataReadsAreBoundedAndRejectForeignPathsSymlinksAndSpecialFiles() throws {

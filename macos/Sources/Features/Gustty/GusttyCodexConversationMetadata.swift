@@ -8,9 +8,9 @@ enum GusttyCodexConversationMetadata {
     static let maximumHeaderBytes = 512 * 1024
 
     static func kind(_ input: [String: Any], configurationDirectory: String?) -> GusttyCodexEvent.ConversationKind? {
+        guard ["SessionStart", "UserPromptSubmit"].contains(input["hook_event_name"] as? String) else { return nil }
         if input["transcript_path"] is NSNull { return .ephemeral }
-        guard ["SessionStart", "UserPromptSubmit"].contains(input["hook_event_name"] as? String),
-              let path = input["transcript_path"] as? String, let configurationDirectory,
+        guard let path = input["transcript_path"] as? String, let configurationDirectory,
               let session = input["session_id"] as? String, UUID(uuidString: session) != nil,
               let header = readHeader(path: path, sessionID: session, configurationDirectory: configurationDirectory) else { return nil }
         return kind(header: header, sessionID: session)
@@ -43,7 +43,7 @@ enum GusttyCodexConversationMetadata {
         guard file.lastPathComponent.hasPrefix("rollout-"),
               file.lastPathComponent.lowercased().hasSuffix("-\(sessionID.lowercased()).jsonl"),
               ["sessions", "archived_sessions"].contains(where: {
-                  file.path.hasPrefix(root.appendingPathComponent($0, isDirectory: true).path + "/")
+                  file.path.hasPrefix(root.appendingPathComponent($0, isDirectory: true).resolvingSymlinksInPath().path + "/")
               }) else { return nil }
         let descriptor = open(file.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
         guard descriptor >= 0 else { return nil }
@@ -51,8 +51,9 @@ enum GusttyCodexConversationMetadata {
         var info = stat()
         guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_uid == getuid() else { return nil }
         var header = Data(), buffer = [UInt8](repeating: 0, count: 4096)
-        while header.count < maximumHeaderBytes {
-            let count = read(descriptor, &buffer, min(buffer.count, maximumHeaderBytes - header.count))
+        // The newline is framing, not part of the bounded JSON record.
+        while header.count <= maximumHeaderBytes {
+            let count = read(descriptor, &buffer, min(buffer.count, maximumHeaderBytes + 1 - header.count))
             guard count > 0 else { return nil }
             if let newline = buffer.prefix(count).firstIndex(of: 10) {
                 header.append(contentsOf: buffer.prefix(newline))

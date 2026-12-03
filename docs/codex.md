@@ -69,6 +69,10 @@ Needs input. Closing the side chat leaves
 the main conversation's tracking intact. Codex's hooks don't report which chat
 pane you're viewing or reliably report when a side pane closes.
 
+A side turn can show Done after an earlier interruption in the main conversation.
+Later main activity takes precedence over older side completions, so opening or
+resuming a main conversation doesn't replay a side chat's old completion alert.
+
 Questions and tool approval requests show Needs input. Async questions stay
 blocked until you reply, send a superseding prompt, or their reports expire.
 Switching the main conversation with `/new`, `/clear` or `/resume` supersedes

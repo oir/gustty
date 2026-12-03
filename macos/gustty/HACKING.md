@@ -537,6 +537,9 @@ questions from the previous main's already-ended turn. Recent running turns
 continue contributing. Failed/cancelled model requests stop counting as running
 work without erasing other pending input; a newer PreModelRequest or prompt can
 reactivate work, but a delayed pre-request hook cannot undo a later failure.
+Once no work or waits remain, a side completion can override an earlier main
+interrupt. Its completion time must be newer than the main's latest report or
+selection; a later compaction hook doesn't make an old Done report new again.
 
 Codex can unsubscribe a side chat without SessionEnd, so the row doesn't count
 open chat panes or infer which one is displayed. After five minutes without a
@@ -555,13 +558,17 @@ cleanup updates the row silently, without a completion toast or unseen badge.
 
 [GusttyCodexConversationMetadata](../Sources/Features/Gustty/GusttyCodexConversationMetadata.swift)
 distinguishes saved side chats from ordinary forks for restoration. The hook
-adapter recognizes null `transcript_path` as ephemeral. For SessionStart and
-UserPromptSubmit with a rollout path, it reads at most 512 KiB of the first
+adapter classifies only SessionStart and UserPromptSubmit. A null
+`transcript_path` identifies an otherwise unclassified conversation as ephemeral;
+it cannot downgrade a verified persistent or side classification. With a rollout
+path, the adapter reads at most 512 KiB of the first
 `session_meta` record under that launch's Codex home. It validates the file and
 session UUID, decoding only `id`, `thread_source` and `attached_thread`. Only the
 resulting classification crosses the socket; paths, instructions and transcript
 contents are not retained. Missing or unfamiliar metadata leaves an additional
-fork unclassified and preserves an already observed main conversation.
+fork unclassified and preserves an already observed or restored main conversation.
+Symlinked `sessions` and `archived_sessions` roots are supported; individual files
+resolving outside those roots remain excluded. The size limit excludes the newline.
 
 Each conversation's Working/Blocked expires after five minutes without a supported event, checked
 by the store every five seconds. The reducer's identity/time checks and the
@@ -592,6 +599,9 @@ Only allowlisted lifecycle metadata crosses the socket. Hooks return empty JSON 
 provider-owned conversation reference, not a prompt. The archive contains the
 provider, session UUID (or app-owned unused-launch UUID), cwd, supported launch
 options, last known activity and optional `CODEX_HOME` / `CLAUDE_CONFIG_DIR`.
+An empty `CODEX_HOME` uses `HOME/.codex`, falling back to the account home when
+`HOME` is unset or empty. A custom `HOME/.codex` is captured as the Codex
+configuration directory so hooks, discovery and restoration use the same home.
 Transcripts, credentials and the whole environment are not archived.
 
 An unused interactive Codex launch can be saved before its first hook if it has
@@ -601,13 +611,17 @@ For untouched resume/picker selections,
 [GusttyCodexSessionMetadata](../Sources/Features/Gustty/GusttyCodexSessionMetadata.swift)
 identifies the tracked process's open writable rollout within that launch's
 Codex home. It checks file metadata, without reading transcripts or choosing the
-newest file. Ambiguous/unavailable metadata waits for an accepted hook. Later
-hooks and session-end reports remain authoritative.
+newest file. Ambiguous/unavailable metadata keeps discovery polling until a main
+hook or successful seeding; side hooks leave discovery running. Seeding preserves
+existing conversation state and rejects known side/ephemeral identities. Later
+main hooks and session-end reports remain authoritative.
 
 The run reducer keeps the main resume target separate from aggregate status.
 Side-chat events cannot change its history UUID, working directory or saved
 activity, and ending a side chat cannot clear it. Ordinary main-conversation
-changes still update the target. Ephemeral conversations cannot be resumed.
+changes still update the target. If later metadata disqualifies a tentative main
+selection, the previous eligible main and its saved reference are restored.
+Ephemeral conversations cannot be resumed.
 
 The restored summary survives startup and repeated saves of the same session.
 New activity replaces it; turn IDs and pending questions/approvals are never

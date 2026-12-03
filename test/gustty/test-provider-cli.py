@@ -1012,6 +1012,56 @@ sys.exit(17)
                 self.assertEqual((request["command"], request["agentID"]), ("agents." + provider + "-event", self.agent))
                 self.assertNotIn("PRIVATE_INPUT", json.dumps(request))
 
+    def test_codex_hooks_classify_symlinked_rollouts_with_empty_or_unset_codex_home(self):
+        server = self.server()
+        home = self.root / "home"
+        config = home / ".codex"
+        config.mkdir(parents=True)
+        storage = self.root / "rollouts"
+        storage.mkdir()
+        for directory in ("sessions", "archived_sessions"):
+            (config / directory).symlink_to(storage, target_is_directory=True)
+        session = str(uuid.uuid4())
+        for override in (None, "", str(config)):
+            environment = self.environment(HOME=str(home), CODEX_HOME=override or "", GUSTTY_AGENT_ID=self.agent)
+            if override is None:
+                environment.pop("CODEX_HOME")
+            for directory in ("sessions", "archived_sessions"):
+                path = config / directory / f"rollout-test-{session}.jsonl"
+                for source, expected in (("user", "persistent"), ("tui_side_chat", "side")):
+                    path.write_text(json.dumps({"type": "session_meta", "payload": {
+                        "id": session, "thread_source": source, "base_instructions": "PRIVATE_INSTRUCTIONS"
+                    }}) + "\nPRIVATE_TRANSCRIPT\n")
+                    for name in ("SessionStart", "UserPromptSubmit"):
+                        with self.subTest(override=override, directory=directory, source=source, event=name):
+                            payload = {"hook_event_name": name, "session_id": session, "source": "fork",
+                                       "transcript_path": str(path), "prompt": "PRIVATE_PROMPT"}
+                            status, output, _ = self.invoke(["agents", "codex-hook"], environment=environment,
+                                                            input=json.dumps(payload).encode())
+                            self.assertEqual((status, output), (0, b"{}\n"))
+                            request = server.requests[-1]
+                            self.assertEqual(request["codexEvent"]["conversationKind"], expected)
+                            self.assertNotIn(str(self.root), json.dumps(request))
+                            self.assertNotIn("PRIVATE_", json.dumps(request))
+        for name, expected in (("SessionStart", "ephemeral"), ("PermissionRequest", None), ("Stop", None)):
+            payload = {"hook_event_name": name, "session_id": session, "transcript_path": None}
+            status, output, _ = self.invoke(["agents", "codex-hook"], environment=environment, input=json.dumps(payload).encode())
+            self.assertEqual((status, output), (0, b"{}\n"))
+            self.assertEqual(server.requests[-1]["codexEvent"].get("conversationKind"), expected)
+
+    def test_codex_capture_remembers_custom_home_for_discovery_and_restoration(self):
+        server = self.server()
+        home = self.root / "custom-home"
+        for override in (None, "", str(self.root / "explicit-codex")):
+            environment = self.environment(HOME=str(home), CODEX_HOME=override or "")
+            if override is None:
+                environment.pop("CODEX_HOME")
+            status, output, _ = self.invoke(["agents", "run-codex", "--", "resume", "--last"],
+                                            environment=environment, terminal=True)
+            self.assertEqual(status, 17, output)
+            registration = next(r for r in reversed(server.requests) if r["command"] == "agents.register-codex")
+            self.assertEqual(registration["resumeContext"]["configurationDirectory"], override or str(home / ".codex"))
+
     def test_invalid_or_unavailable_hooks_are_harmless(self):
         server = self.server()
         for provider in ("codex", "claude"):

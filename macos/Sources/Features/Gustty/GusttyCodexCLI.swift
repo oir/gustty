@@ -159,8 +159,7 @@ enum GusttyCodexCLI {
         GusttyProviderCLI.hook(environment: environment, socket: socket) { agent, data, emittedAt in
             guard let event = try GusttyCodexEvent.decodeHook(data, now: emittedAt,
                 inheritedSession: environment["CODEX_THREAD_ID"],
-                configurationDirectory: environment["CODEX_HOME"]
-                    ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex").path) else { return nil }
+                configurationDirectory: GusttyCodexHome.directory(environment: environment)) else { return nil }
             return .init(command: "agents.codex-event", agentID: agent, codexEvent: event)
         }
     }

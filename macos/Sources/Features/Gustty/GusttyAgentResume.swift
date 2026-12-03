@@ -108,8 +108,9 @@ struct GusttyAgentResume: Codable, Equatable, Sendable, GusttyResumable {
             for index in options.indices where options[index] == "--add-dir" && index + 1 < options.count {
                 options[index + 1] = URL(fileURLWithPath: options[index + 1], relativeTo: URL(fileURLWithPath: cwd, isDirectory: true)).standardizedFileURL.path
             }
-            let configKey = provider == .codex ? "CODEX_HOME" : "CLAUDE_CONFIG_DIR"
-            let configDirectory = environment[configKey].flatMap { $0.isEmpty ? nil : $0 }
+            let configDirectory = provider == .codex
+                ? GusttyCodexHome.overrideDirectory(environment: environment)
+                : environment["CLAUDE_CONFIG_DIR"].flatMap { $0.isEmpty ? nil : $0 }
             guard configDirectory.map(validDirectory) ?? true,
                   options.count <= 64, options.reduce(0, { $0 + $1.utf8.count }) <= 8192 else { return nil }
             return .init(provider: provider, workingDirectory: cwd, options: options, configurationDirectory: configDirectory,

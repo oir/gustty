@@ -51,12 +51,19 @@ final class GusttyAgentStore: ObservableObject {
         var resumeSessionID: String?
         var unstartedLaunchID: UUID?
         var lastStatus: GusttyAgentStatus?
+        var codexResumeHistory: [String: GusttyAgentResume] = [:]
         var sessionDiscovery: Task<Void, Never>?
         var lastHookReceivedAt: TimeInterval?
         var lastHookEvent: String?
         var customLaunch: GusttyCustomAgent.Launch?
         var customResume: GusttyCustomAgentResume?
         var agentToken: UUID?
+
+        var resumeReference: GusttyAgentResume? {
+            guard let context = resumeContext else { return nil }
+            if let launchID = unstartedLaunchID { return .init(context: context, launchID: launchID) }
+            return resumeSessionID.map { .init(context: context, sessionID: $0, lastStatus: lastStatus) }
+        }
 
         init(processID: Int32, source: String, resuming session: GusttyAgentResume?) {
             self.processID = processID
@@ -518,6 +525,8 @@ final class GusttyAgentStore: ObservableObject {
             return .failure("agent_not_found", "No live Codex run with that ID")
         }
         if let selected = run.resumeSessionID { state.seedSession(selected) }
+        let previousPrimary = state.sessionID
+        if let previousPrimary, let reference = run.resumeReference { run.codexResumeHistory[previousPrimary] = reference }
         let previousAttention = state.blockedConversations
         guard state.apply(event, now: now()) else {
             return .failure("stale_event", "Ignored unsupported, stale, or unrelated Codex event")
@@ -525,6 +534,20 @@ final class GusttyAgentStore: ObservableObject {
         run.state = state
         run.lastHookReceivedAt = now()
         run.lastHookEvent = event.name
+        if state.sessionID != previousPrimary, state.sessionID != event.sessionID {
+            // Later classification can disqualify an initially ambiguous main.
+            // Restore the earlier reference, including its cwd/unused launch.
+            let previous = state.sessionID.flatMap { run.codexResumeHistory[$0] }
+            run.resumeSessionID = previous?.sessionID
+            run.unstartedLaunchID = previous?.launchID
+            run.lastStatus = state.primaryStatus == .unknown ? previous?.lastStatus : state.primaryStatus
+            if let previous { run.resumeContext = previous.context }
+            if sessionTitles.removeValue(forKey: id) != nil { objectWillChange.send() }
+            if let terminalID = agents.first(where: { $0.id == id })?.terminalID { terminals.invalidateRestoration(terminalID) }
+            if state.sessionID == nil { discoverCodexSession(id, run: run) }
+        }
+        let retained = state.trackedSessionIDs
+        run.codexResumeHistory = run.codexResumeHistory.filter { retained.contains($0.key) }
         if state.sessionID == event.sessionID {
             recordResumeState(run, agentID: id, sessionID: event.sessionID, event: event.name,
                               source: event.source, directory: event.workingDirectory,
@@ -606,8 +629,7 @@ final class GusttyAgentStore: ObservableObject {
     private func discoverCodexSession(_ id: UUID, run: AgentRun) {
         let pid = run.processID
         guard needsCodexSession(id, processID: pid), let context = run.resumeContext else { return }
-        let directory = context.configurationDirectory
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex").path
+        let directory = GusttyCodexHome.directory(configurationDirectory: context.configurationDirectory)
         run.sessionDiscovery = Task { [weak self] in
             var delay: UInt64 = 250_000_000
             while !Task.isCancelled, self?.needsCodexSession(id, processID: pid) == true {
@@ -615,17 +637,16 @@ final class GusttyAgentStore: ObservableObject {
                     GusttyCodexSessionMetadata.sessionID(processID: pid, configurationDirectory: directory)
                 }.value
                 guard !Task.isCancelled, self?.needsCodexSession(id, processID: pid) == true else { return }
-                if let sessionID, let self, let terminalID = self.agents.first(where: { $0.id == id })?.terminalID {
-                    self.runs[id]?.resumeSessionID = sessionID
-                    if var state = self.runs[id]?.state as? GusttyCodexState {
-                        state.seedSession(sessionID)
-                        self.runs[id]?.state = state
-                    }
+                if let sessionID, let self, let run = self.runs[id], var state = run.state as? GusttyCodexState,
+                   state.seedSession(sessionID), let terminalID = self.agents.first(where: { $0.id == id })?.terminalID {
+                    run.resumeSessionID = sessionID
+                    run.state = state
                     self.terminals.invalidateRestoration(terminalID)
                     return
                 }
                 // Quick retries cover exec/startup; a slow picker is checked at
-                // most once every five seconds. Exit or an accepted hook cancels.
+                // most once every five seconds. Exit, a main hook or successful
+                // seeding stops discovery; accepted side hooks leave it running.
                 do { try await Task.sleep(nanoseconds: delay) } catch { return }
                 delay = min(delay * 2, 5_000_000_000)
             }
@@ -638,23 +659,15 @@ final class GusttyAgentStore: ObservableObject {
             // A quit can race the background startup probe. The bounded metadata
             // check also runs when encoding an otherwise unresolved reference.
             if needsCodexSession(agent.id, processID: run.processID) {
-                let directory = context.configurationDirectory
-                    ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex").path
-                if let id = GusttyCodexSessionMetadata.sessionID(processID: run.processID, configurationDirectory: directory) {
+                let directory = GusttyCodexHome.directory(configurationDirectory: context.configurationDirectory)
+                if let id = GusttyCodexSessionMetadata.sessionID(processID: run.processID, configurationDirectory: directory),
+                   var state = run.state as? GusttyCodexState, state.seedSession(id) {
                     run.resumeSessionID = id
-                    if var state = run.state as? GusttyCodexState {
-                        state.seedSession(id)
-                        run.state = state
-                    }
+                    run.state = state
                     run.sessionDiscovery?.cancel()
                 }
             }
-            let session: GusttyAgentResume
-            if let launchID = run.unstartedLaunchID {
-                session = .init(context: context, launchID: launchID)
-            } else if let id = run.resumeSessionID {
-                session = .init(context: context, sessionID: id, lastStatus: run.lastStatus)
-            } else { return nil }
+            guard let session = run.resumeReference else { return nil }
             return session.isValid ? session : nil
         }
         return resumeQueue.session(for: terminalID)
