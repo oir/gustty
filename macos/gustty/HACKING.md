@@ -254,7 +254,8 @@ app-module types. See [extension theme colors](../../docs/extensions.md#theme-co
 ## Agent notifications
 
 [GusttyAgentStore](../Sources/Features/Gustty/GusttyAgentStore.swift) chooses
-one alert channel on entry into an enabled Blocked or Done status. The app-owned
+one alert channel on entry into an enabled Blocked or Done status, or when another
+Codex conversation newly needs input while the row is already Blocked. The app-owned
 [notification settings](../Sources/Features/Gustty/GusttyAgentNotificationSettings.swift)
 are applied on startup/global reload through AppDelegate. Needs input defaults
 to persistent; Done defaults to temporary. Native window-group identity, app
@@ -528,15 +529,29 @@ An async question returns an acknowledgment immediately, so its PostToolUse does
 An approval remains Blocked until the next model request, since Codex's approval hook has no tool-call ID to match against parallel completions. Reports carry session/turn identity and an emission time. Independent tool reports can arrive out of order; each tool's latest report and the boundaries that resolve waits prevent older reports from reopening answered questions or approvals. A delayed async question can still mark a completed turn Blocked, because Stop does not answer it. Reports from earlier turns, duplicates, unsupported events, and reports older than 30 seconds are ignored. Nested launches and subagent events are excluded. Startup trust/login dialogs and provider flows without hooks remain Unknown.
 
 [GusttyCodexRunState](../Sources/Features/Gustty/GusttyCodexRunState.swift) combines
-these states into one row per launch. Needs input takes priority over Working;
-an unfinished conversation whose reports have expired prevents a false Done
-once other work finishes. Hook ordering, pending waits and expiry remain local
-to each conversation. A side turn's Stop or SessionEnd cannot end the main turn.
+these states into one row per launch. Recent Needs input reports take priority
+over Working. Hook ordering, pending waits and expiry remain local to each
+conversation. A side turn's Stop or SessionEnd cannot end the main turn.
+Selecting another main with a non-fork SessionStart supersedes unanswered
+questions from the previous main's already-ended turn. Recent running turns
+continue contributing. Failed/cancelled model requests stop counting as running
+work without erasing other pending input; a newer PreModelRequest or prompt can
+reactivate work, but a delayed pre-request hook cannot undo a later failure.
+
 Codex can unsubscribe a side chat without SessionEnd, so the row doesn't count
-open chat panes or infer which one is displayed. An interrupted side turn stops
-contributing unfinished work; a fresh prompt can reactivate it. Tracking is
-bounded to 64 conversations, retaining closed identities through the hook
-freshness window and reclaiming inactive histories before admitting more.
+open chat panes or infer which one is displayed. After five minutes without a
+supported report, secondary conversations stop contributing to the summary.
+This is an inactivity policy, not confirmation that a side chat closed. The
+main's own expired work still shows Unknown. Inactive side states are kept when
+space permits so accepted reports for the same turn can reactivate them.
+Tracking is bounded to 64 conversations; closed and superseded identities stay
+through the hook freshness window, and expired secondary states are reclaimable.
+
+The store compares the sets of conversations reporting Needs input before and
+after each accepted hook. A newly blocked conversation can notify even when the
+row was already blocked; duplicate reports, polling and falling back to an older
+wait cannot. Focus, dismissal and notification preferences still apply. Timer
+cleanup updates the row silently, without a completion toast or unseen badge.
 
 [GusttyCodexConversationMetadata](../Sources/Features/Gustty/GusttyCodexConversationMetadata.swift)
 distinguishes saved side chats from ordinary forks for restoration. The hook

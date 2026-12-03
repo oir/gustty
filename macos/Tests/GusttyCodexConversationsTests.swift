@@ -169,7 +169,7 @@ struct GusttyCodexConversationsTests {
         #expect(state.status == .unknown && state.detail == "Interrupted")
     }
 
-    @Test func expiredAsyncQuestionStillPreventsFalseCompletionAndIsNotEvicted() {
+    @Test func expiredSideQuestionStopsMaskingMainAndCanBeReclaimed() {
         var state = GusttyCodexState()
         for report in [event("UserPromptSubmit", "main", 100), event("Stop", "main", 101),
                        event("SessionStart", "side", 102, source: "fork", kind: .side),
@@ -178,13 +178,15 @@ struct GusttyCodexConversationsTests {
                        event("Stop", "side", 105)] {
             #expect(state.apply(report, now: report.emittedAt) == true)
         }
+        state.expire(now: 404)
+        #expect(state.status == .blocked)
         state.expire(now: 405)
-        #expect(state.status == .unknown)
+        #expect(state.status == .done)
         for index in 0..<(GusttyCodexState.maximumConversations * 2) {
             let time = 406 + Double(index) * 31, session = "side-\(index)"
             #expect(state.apply(event("UserPromptSubmit", session, time, kind: .side), now: time) == true)
             #expect(state.apply(event("Stop", session, time + 1), now: time + 1) == true)
-            #expect(state.status == .unknown)
+            #expect(state.status == .done)
         }
         #expect(state.apply(event("UserPromptSubmit", "side", 5000, turn: "reply"), now: 5000) == true)
         #expect(state.apply(event("Stop", "side", 5001, turn: "reply"), now: 5001) == true)

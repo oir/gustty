@@ -54,16 +54,20 @@ struct GusttyCodexConversationState: GusttyAgentState {
     private(set) var turnEnded = false
     private(set) var turnInterrupted = false
     private(set) var sessionEnded = false
+    private(set) var reportsExpired = false
     private var waitingTools: Set<String> = []
     private var asyncInputPending = false
     private var permissionPending = false
     private var restored = false
     private var order = GusttyHookOrder()
     private var asyncInputEventAt: TimeInterval = 0
+    private var modelFailureAt: TimeInterval?
+
+    private var hasPendingInput: Bool { asyncInputPending || permissionPending || !waitingTools.isEmpty }
 
     var hasUnfinishedWork: Bool {
         guard !sessionEnded, !turnInterrupted else { return false }
-        return status == .working || status == .blocked || turnID != nil && (!turnEnded || asyncInputPending)
+        return hasPendingInput || modelFailureAt == nil && turnID != nil && !turnEnded
     }
 
     init(resuming session: GusttyAgentResume? = nil) {
@@ -90,6 +94,7 @@ struct GusttyCodexConversationState: GusttyAgentState {
                 sessionID = event.sessionID
             }
             lastEvent = event.emittedAt
+            reportsExpired = false
             if turnID == nil, !restored { detail = "Ready" }
             return true
         }
@@ -108,6 +113,7 @@ struct GusttyCodexConversationState: GusttyAgentState {
                 turnID = turn
                 order = GusttyHookOrder(turnStartedAt: event.emittedAt)
                 asyncInputEventAt = 0
+                modelFailureAt = nil
                 turnEnded = false
                 turnInterrupted = false
                 sessionEnded = false
@@ -120,7 +126,7 @@ struct GusttyCodexConversationState: GusttyAgentState {
                 let asyncQuestion = ["PreToolUse", "PostToolUse"].contains(event.name)
                     && event.toolName == "request_user_input_async"
                 guard turnID == turn, event.emittedAt > order.turnStartedAt,
-                      !turnEnded || (asyncQuestion && (status == .done || asyncInputPending && status == .blocked)) else { return false }
+                      !turnEnded || (asyncQuestion && (status == .done || asyncInputPending && (status == .blocked || reportsExpired))) else { return false }
                 switch event.name {
                 case "PermissionRequest":
                     // Codex's approval event has no tool-call ID. Keep it blocked
@@ -151,15 +157,17 @@ struct GusttyCodexConversationState: GusttyAgentState {
                 case "PreModelRequest":
                     guard order.acceptPermission(at: event.emittedAt) else { return false }
                     permissionPending = false
+                    // A retry starts work again. A delayed hook for the failed
+                    // request must not undo its later failure report.
+                    if event.emittedAt > (modelFailureAt ?? 0) { modelFailureAt = nil }
                 case "PostModelRequest":
                     if event.outcome == "failed" || event.outcome == "cancelled" {
-                        status = .unknown
-                        detail = "Model request did not complete"
-                        lastEvent = event.emittedAt
-                        return true
-                    }
+                        modelFailureAt = event.emittedAt
+                    } else { modelFailureAt = nil }
                 case "Stop":
                     // Finishing a turn does not answer a pending async question.
+                    waitingTools.removeAll()
+                    permissionPending = false
                     status = asyncInputPending ? .blocked : .done
                     detail = asyncInputPending ? "Needs input" : nil
                     turnEnded = true
@@ -171,8 +179,8 @@ struct GusttyCodexConversationState: GusttyAgentState {
                 default: break
                 }
                 if !turnEnded {
-                    status = permissionPending || asyncInputPending || !waitingTools.isEmpty ? .blocked : .working
-                    detail = status == .blocked ? "Needs input" : nil
+                    status = hasPendingInput ? .blocked : modelFailureAt == nil ? .working : .unknown
+                    detail = hasPendingInput ? "Needs input" : modelFailureAt == nil ? nil : "Model request did not complete"
                 } else if asyncQuestion {
                     // Stop does not answer an async question whose hook was delayed.
                     status = .blocked
@@ -181,10 +189,12 @@ struct GusttyCodexConversationState: GusttyAgentState {
             }
         }
         lastEvent = max(lastEvent, event.emittedAt)
+        reportsExpired = false
         return true
     }
 
     mutating func expire(now: TimeInterval) {
+        if hasUnfinishedWork, now - lastEvent >= Self.staleInterval { reportsExpired = true }
         if status == .working || status == .blocked, now - lastEvent >= Self.staleInterval {
             status = .unknown
             detail = "No recent report"

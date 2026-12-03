@@ -150,33 +150,37 @@ final class GusttyAgentStore: ObservableObject {
     func refreshReports() {
         for (id, run) in runs {
             run.state.expire(now: now())
-            update(id, from: run.state)
+            // Forgetting a stale secondary report is not a new completion.
+            update(id, from: run.state, notify: false)
         }
         if runs.isEmpty { expiry = nil }
     }
 
-    private func update(_ id: UUID, from state: any GusttyAgentState) {
+    private func update(_ id: UUID, from state: any GusttyAgentState, newAttention: Bool = false, notify: Bool = true) {
         guard let index = agents.firstIndex(where: { $0.id == id }) else { return }
-        setStatus(at: index, status: state.status, detail: state.detail)
+        setStatus(at: index, status: state.status, detail: state.detail, newAttention: newAttention, notify: notify)
     }
 
-    private func setStatus(at index: Int, status: GusttyAgentStatus, detail: String? = nil) {
+    private func setStatus(at index: Int, status: GusttyAgentStatus, detail: String? = nil,
+                           newAttention: Bool = false, notify: Bool = true) {
         var agent = agents[index]
         let previous = agent.status
         let focused = terminals.info(for: agent.terminalID)?.isFocused == true
         agent.status = status
         agent.statusDetail = detail
         if previous != status {
-            agent.hasUnseenCompletion = status == .done && !focused
+            agent.hasUnseenCompletion = status == .done && !focused && notify
         }
         if agents[index] != agent { agents[index] = agent }
-        // A transition replaces any old alert. Dismissal, expiry, config reload
-        // and leaving an already-blocked/done terminal never re-notify.
-        if previous != status {
+        // A newly blocked conversation can replace the alert even when another
+        // conversation already has the row blocked. Polling, dismissal, focus
+        // changes and repeated reports of the same wait do not re-notify.
+        let changed = previous != status || status == .blocked && newAttention
+        if changed {
             notifications?.remove(agent.id)
             toasts.removeAll { $0.agentID == agent.id }
         }
-        if previous != status, !focused, notificationSettings.policy(for: status) != .off {
+        if changed, notify, !focused, notificationSettings.policy(for: status) != .off {
             let sound = notificationSettings.sound(for: status)
             if isForegroundWindow(agent.windowID) {
                 toasts.append(Toast(agentID: agent.id, status: status, expiresAt: now() + 8))
@@ -514,6 +518,7 @@ final class GusttyAgentStore: ObservableObject {
             return .failure("agent_not_found", "No live Codex run with that ID")
         }
         if let selected = run.resumeSessionID { state.seedSession(selected) }
+        let previousAttention = state.blockedConversations
         guard state.apply(event, now: now()) else {
             return .failure("stale_event", "Ignored unsupported, stale, or unrelated Codex event")
         }
@@ -525,7 +530,7 @@ final class GusttyAgentStore: ObservableObject {
                               source: event.source, directory: event.workingDirectory,
                               activity: state.primaryStatus, restorable: state.primaryIsRestorable)
         }
-        update(id, from: state)
+        update(id, from: state, newAttention: !state.blockedConversations.isSubset(of: previousAttention))
         return .init(ok: true, agent: agents.first { $0.id == id })
     }
 

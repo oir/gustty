@@ -76,7 +76,105 @@ struct GusttyAgentNotificationTests {
         func report(_ id: UUID, _ status: GusttyAgentStatus) async {
             _ = await store.execute(.report(id, status))
         }
+        func codex(_ id: UUID, _ session: String, _ name: String, tool: String? = nil, outcome: String? = nil) async {
+            clock += 1
+            #expect(await store.execute(.codexEvent(id, .init(name: name, sessionID: session, turnID: "turn",
+                toolName: tool, toolID: "tool", outcome: outcome, source: session == "main" ? "startup" : "fork",
+                conversationKind: session == "main" ? .persistent : .side, emittedAt: clock))).ok)
+        }
         func settle() async throws { try await Task.sleep(for: .milliseconds(30)) }
+    }
+
+    @Test func mainApprovalNotifiesWhileSideQuestionAlreadyHasTheRowBlocked() async throws {
+        for foreground in [true, false] {
+            let f = Fixture(), agent = try await f.addProvider(.codex)
+            f.foreground = foreground
+            await f.codex(agent, "main", "UserPromptSubmit")
+            await f.codex(agent, "side", "SessionStart")
+            await f.codex(agent, "side", "UserPromptSubmit")
+            await f.codex(agent, "side", "PostToolUse", tool: "request_user_input_async")
+            await f.codex(agent, "side", "Stop")
+            try await f.settle()
+            let oldToast = f.store.toasts.first?.id, oldNative = f.client.requests.first?.identifier
+            #expect(f.store.agents.first?.status == .blocked)
+            if foreground { #expect(oldToast != nil) } else { #expect(oldNative != nil) }
+
+            await f.codex(agent, "main", "PermissionRequest")
+            try await f.settle()
+            #expect(f.store.agents.first?.status == .blocked)
+            if foreground {
+                #expect(f.store.toasts.count == 1 && f.store.toasts.first?.id != oldToast)
+                f.store.dismissToast(try #require(f.store.toasts.first?.id))
+            } else {
+                let oldIdentifier = try #require(oldNative)
+                #expect(f.client.requests.count == 2 && f.client.removed.contains(oldIdentifier))
+                await f.store.respondToNativeNotification(try #require(f.client.requests.last?.identifier),
+                                                         action: UNNotificationDismissActionIdentifier)
+            }
+            await f.codex(agent, "main", "PermissionRequest")
+            await f.codex(agent, "side", "PostToolUse", tool: "request_user_input_async")
+            f.store.refreshReports()
+            try await f.settle()
+            #expect(f.store.toasts.isEmpty && f.client.requests.count == (foreground ? 0 : 2),
+                    "Duplicate waits and polling must not re-alert after dismissal")
+            await f.codex(agent, "main", "PreModelRequest")
+            try await f.settle()
+            #expect(f.store.toasts.isEmpty && f.client.requests.count == (foreground ? 0 : 2),
+                    "Falling back to an older side question isn't a new request")
+            await f.codex(agent, "main", "PermissionRequest")
+            try await f.settle()
+            #expect(f.store.toasts.count == (foreground ? 1 : 0) && f.client.requests.count == (foreground ? 0 : 3))
+            _ = await f.store.execute(.remove(agent))
+        }
+    }
+
+    @Test func expiringSideWaitIsSilentAndLaterMainCompletionStillNotifies() async throws {
+        for foreground in [true, false] {
+            let f = Fixture(), agent = try await f.addProvider(.codex)
+            f.foreground = foreground
+            await f.codex(agent, "main", "UserPromptSubmit")
+            await f.codex(agent, "side", "SessionStart")
+            await f.codex(agent, "side", "UserPromptSubmit")
+            await f.codex(agent, "side", "PostToolUse", tool: "request_user_input_async")
+            await f.codex(agent, "side", "Stop")
+            await f.codex(agent, "main", "Stop")
+            try await f.settle()
+            #expect(f.store.agents.first?.status == .blocked)
+            let requests = f.client.requests.count
+            f.clock += 300
+            f.store.refreshReports()
+            try await f.settle()
+            #expect(f.store.agents.first?.status == .done && f.store.agents.first?.hasUnseenCompletion == false)
+            #expect(f.store.toasts.isEmpty && f.client.requests.count == requests,
+                    "A secondary timeout isn't a provider completion event")
+            await f.codex(agent, "main", "UserPromptSubmit")
+            await f.codex(agent, "main", "Stop")
+            try await f.settle()
+            #expect(f.store.agents.first?.hasUnseenCompletion == true)
+            #expect(f.store.toasts.count == (foreground ? 1 : 0) && f.client.requests.count == requests + (foreground ? 0 : 1))
+            _ = await f.store.execute(.remove(agent))
+        }
+    }
+
+    @Test func focusedNewConversationWaitDoesNotNotifyWhenFocusLaterLeaves() async throws {
+        let f = Fixture(), agent = try await f.addProvider(.codex)
+        await f.codex(agent, "main", "UserPromptSubmit")
+        await f.codex(agent, "side", "SessionStart")
+        await f.codex(agent, "side", "UserPromptSubmit")
+        await f.codex(agent, "side", "PermissionRequest")
+        try await f.settle()
+        #expect(f.client.requests.count == 1)
+        f.terminal.focused = true
+        await f.codex(agent, "main", "PermissionRequest")
+        try await f.settle()
+        #expect(f.client.requests.count == 1 && f.store.toasts.isEmpty)
+        f.terminal.focused = false
+        f.store.refreshAttention()
+        f.store.refreshReports()
+        await f.codex(agent, "main", "PermissionRequest")
+        try await f.settle()
+        #expect(f.client.requests.count == 1 && f.store.toasts.isEmpty)
+        _ = await f.store.execute(.remove(agent))
     }
 
     @Test func defaultNotificationsKeepNeedsInputPersistentAndCompletionTemporaryWithTink() async throws {

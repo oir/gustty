@@ -9,6 +9,7 @@ struct GusttyCodexState: GusttyAgentState {
         var kind: GusttyCodexEvent.ConversationKind?
         var wasPrimary = false
         var retiredAt: TimeInterval?
+        var superseded = false
     }
 
     private var conversations: [String: Conversation] = [:]
@@ -30,6 +31,9 @@ struct GusttyCodexState: GusttyAgentState {
     var lastEvent: TimeInterval { conversations.values.map(\.state.lastEvent).max() ?? 0 }
     var status: GusttyAgentStatus { summary.status }
     var detail: String? { summary.detail }
+    var blockedConversations: Set<String> {
+        Set(relevantConversations.filter { $0.value.state.status == .blocked }.keys)
+    }
     private var primary: Conversation? { sessionID.flatMap { conversations[$0] } }
 
     /// A resume picker may select history without emitting SessionStart. Seed
@@ -41,7 +45,7 @@ struct GusttyCodexState: GusttyAgentState {
     }
 
     mutating func apply(_ event: GusttyCodexEvent, now: TimeInterval) -> Bool {
-        prune(now: now)
+        expire(now: now)
         if conversations[event.sessionID] == nil, conversations.count >= Self.maximumConversations {
             prune(now: now, reclaimInactive: true)
         }
@@ -52,13 +56,22 @@ struct GusttyCodexState: GusttyAgentState {
         }
         var conversation = existing ?? .init(state: .init())
         guard conversation.state.apply(event, now: now) else { return false }
+        if event.name == "UserPromptSubmit" { conversation.superseded = false }
         if let kind = event.conversationKind { conversation.kind = kind }
         if shouldSelect(event, conversation: conversation) {
-            if let previous = sessionID, previous != event.sessionID { conversations[previous]?.retiredAt = now }
+            if let previous = sessionID, previous != event.sessionID {
+                conversations[previous]?.retiredAt = now
+                // /new, /clear and /resume supersede the old ended turn's
+                // unanswered questions. An ordinary fork may keep them open.
+                if event.name == "SessionStart", event.source != "fork", conversations[previous]?.state.turnEnded == true {
+                    conversations[previous]?.superseded = true
+                }
+            }
             sessionID = event.sessionID
             selectedAt = event.emittedAt
             conversation.wasPrimary = true
             conversation.retiredAt = nil
+            conversation.superseded = false
         }
         conversations[event.sessionID] = conversation
         return true
@@ -83,11 +96,17 @@ struct GusttyCodexState: GusttyAgentState {
         return sessionID == nil || (primary?.state.lastEvent == 0 && event.name == "UserPromptSubmit")
     }
 
-    private var summary: (status: GusttyAgentStatus, detail: String?) {
-        let live = conversations.filter { id, conversation in
+    private var relevantConversations: [String: Conversation] {
+        conversations.filter { id, conversation in
             let state = conversation.state
-            return !state.sessionEnded && (id == sessionID || !conversation.wasPrimary || state.hasUnfinishedWork)
-        }.sorted { lhs, rhs in
+            guard !state.sessionEnded else { return false }
+            if id == sessionID { return true }
+            return !conversation.superseded && !state.reportsExpired && (!conversation.wasPrimary || state.hasUnfinishedWork)
+        }
+    }
+
+    private var summary: (status: GusttyAgentStatus, detail: String?) {
+        let live = relevantConversations.sorted { lhs, rhs in
             if lhs.key == sessionID { return true }
             if rhs.key == sessionID { return false }
             return lhs.key < rhs.key
@@ -114,13 +133,13 @@ struct GusttyCodexState: GusttyAgentState {
 
     private mutating func prune(now: TimeInterval, reclaimInactive: Bool = false) {
         // Keep closed identities through the hook freshness window so delayed
-        // tools cannot revive them. Retired main histories can also be removed:
-        // Codex may keep their subscriptions open after /new or /fork.
-        // At capacity, reclaim completed side chats too: newer Codex versions
-        // can unsubscribe them without SessionEnd. Never evict unfinished work.
+        // tools cannot revive them. Codex can keep subscriptions open after a
+        // main change or unsubscribe a side without SessionEnd. At capacity,
+        // reclaim inactive histories and expired secondary reports, but keep
+        // them when space permits so same-turn progress/retries still work.
         conversations = conversations.filter { id, conversation in
-            let retired = conversation.state.sessionEnded
-                || (conversation.wasPrimary || reclaimInactive) && !conversation.state.hasUnfinishedWork
+            let retired = conversation.state.sessionEnded || conversation.superseded
+                || reclaimInactive && (!conversation.state.hasUnfinishedWork || conversation.state.reportsExpired)
             let lastSeen = max(conversation.state.lastEvent, conversation.retiredAt ?? 0)
             return id == sessionID || !retired || now - lastSeen < 30
         }
