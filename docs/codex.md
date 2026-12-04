@@ -60,10 +60,33 @@ provider startup errors return you to the shell.
 
 ## Status and limitations
 
+Each Codex launch has one sidebar row, including conversations opened with
+`/btw`. Each conversation keeps its own status: recent Needs input reports take
+priority over Working, and a completed side turn doesn't mark the row Done while
+another conversation has recent work or a pending question. A new request for
+input from another conversation can raise an alert even if the row already says
+Needs input. Closing the side chat leaves
+the main conversation's tracking intact. Codex's hooks don't report which chat
+pane you're viewing or reliably report when a side pane closes.
+
+A side turn can show Done after an earlier interruption in the main conversation.
+If the main request failed, its failure remains visible once other work settles,
+until the main retries, receives a new prompt, ends its turn, or is replaced.
+Later main activity takes precedence over older side completions, so opening or
+resuming a main conversation doesn't replay a side chat's old completion alert.
+
 Questions and tool approval requests show Needs input. Async questions stay
-blocked until you reply or send a new prompt that supersedes them. After five
-minutes without a supported report, Working/Blocked becomes Unknown / No recent
-report. This can happen during a long operation that's still running normally.
-A valid report updates the status again. Done means the provider reported that
-the turn finished. Exiting Codex removes its row while the shell can stay open;
-`agents remove` only detaches tracking.
+blocked until you reply, send a superseding prompt, or their reports expire.
+Switching the main conversation with `/new`, `/clear` or `/resume` supersedes
+unanswered questions from its previous, already-ended turn. Recent background
+work still contributes to the row. A failed model request stops counting as
+running work; a retry can start it again.
+
+After five minutes without a supported report, Working/Blocked becomes Unknown
+/ No recent report. An expired main conversation still shows Unknown. Expired
+side or previous-main conversations stop overriding the main's status, so a
+closed side chat cannot mask future completions indefinitely. This timeout can
+also affect a side chat that's still open or working quietly; a fresh accepted
+report can reactivate its tracking. Timeout cleanup creates no completion alert
+or unseen-completion badge. Exiting Codex removes its row while the shell can
+stay open; `agents remove` only detaches tracking.

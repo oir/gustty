@@ -158,7 +158,8 @@ enum GusttyCodexCLI {
     private static func hook(environment: [String: String], socket: String) -> Int32 {
         GusttyProviderCLI.hook(environment: environment, socket: socket) { agent, data, emittedAt in
             guard let event = try GusttyCodexEvent.decodeHook(data, now: emittedAt,
-                                                              inheritedSession: environment["CODEX_THREAD_ID"]) else { return nil }
+                inheritedSession: environment["CODEX_THREAD_ID"],
+                configurationDirectory: GusttyCodexHome.directory(environment: environment)) else { return nil }
             return .init(command: "agents.codex-event", agentID: agent, codexEvent: event)
         }
     }

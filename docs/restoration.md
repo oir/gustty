@@ -24,6 +24,13 @@ conversation it selected, even if a newer conversation now exists.
 Exited agents stay closed. Quitting interrupts running work. Gustty doesn't
 resend prompts, resume ordinary programs or restore scrollback.
 
+Codex side chats opened with `/btw` keep the main conversation as Gustty's resume
+target. Choosing a different main conversation with `/new`, `/resume` or an
+ordinary `/fork` updates that target when its hooks report the selection. Gustty
+doesn't reopen side chats separately; Codex manages any saved side-chat history.
+If a fork's metadata is unavailable, Gustty keeps the current main as the resume
+target until it can distinguish an ordinary fork from a side chat.
+
 [Custom harnesses](custom-agents.md#report-a-resume-command) can opt in
 by reporting an exact resume command and working directory.
 

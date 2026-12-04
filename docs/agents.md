@@ -158,7 +158,9 @@ identify which event they describe, so they cannot honor separate opt-outs.
 Untracked terminals and simulated agent rows keep Ghostty's terminal notification behavior.
 
 Repeated status reports and returning to a window won't replay an alert. An
-agent can notify again when it next enters Blocked or Done. Focusing the agent,
+agent can notify again when it next enters Blocked or Done. With concurrent Codex
+conversations, a newly blocked conversation can also notify while the row is
+already showing Needs input. Focusing the agent,
 a status change or agent exit clears its notification. Dismissing an alert
 doesn't change the agent's status or unseen-completion indicator. Each window
 shows up to three in-app toasts at a time, with older persistent alerts queued.

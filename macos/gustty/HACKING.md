@@ -254,7 +254,8 @@ app-module types. See [extension theme colors](../../docs/extensions.md#theme-co
 ## Agent notifications
 
 [GusttyAgentStore](../Sources/Features/Gustty/GusttyAgentStore.swift) chooses
-one alert channel on entry into an enabled Blocked or Done status. The app-owned
+one alert channel on entry into an enabled Blocked or Done status, or when another
+Codex conversation newly needs input while the row is already Blocked. The app-owned
 [notification settings](../Sources/Features/Gustty/GusttyAgentNotificationSettings.swift)
 are applied on startup/global reload through AppDelegate. Needs input defaults
 to persistent; Done defaults to temporary. Native window-group identity, app
@@ -510,7 +511,8 @@ copies the new helpers; libghostty and shared Zig build code are unchanged.
 
 ### Codex reducer
 
-The adapter maps these [documented Codex hooks](https://learn.chatgpt.com/docs/hooks) to the overview:
+The adapter maps these [documented Codex hooks](https://learn.chatgpt.com/docs/hooks)
+to a state for each conversation within the tracked launch:
 
 | Hook                                                                             | Status                                          |
 | -------------------------------------------------------------------------------- | ----------------------------------------------- |
@@ -520,13 +522,58 @@ The adapter maps these [documented Codex hooks](https://learn.chatgpt.com/docs/h
 | PostToolUse for a synchronous question                                           | Working once other pending waits clear          |
 | Stop                                                                             | Done unless an async question still needs input |
 | Interrupt, failed/cancelled model request                                        | Unknown with an explanation                     |
-| SessionEnd                                                                       | Unknown / Session ended until process exit      |
+| SessionEnd                                                                       | End this conversation; keep the launch tracked  |
 
 An async question returns an acknowledgment immediately, so its PostToolUse does not clear Blocked. Background tools, model requests, and Stop also preserve that pending-input status. The next UserPromptSubmit clears it: a reply or a superseding instruction resumes Working, including within the same turn. This is an aggregate attention state; multiple async questions are not individually tracked, and the adapter does not parse or retain question/answer text.
 
-An approval remains Blocked until the next model request, since Codex's approval hook has no tool-call ID to match against parallel completions. Reports carry session/turn identity and an emission time. Independent tool reports can arrive out of order; each tool's latest report and the boundaries that resolve waits prevent older reports from reopening answered questions or approvals. A delayed async question can still mark a completed turn Blocked, because Stop does not answer it. Reports from earlier turns, duplicates, unsupported events, and reports older than 30 seconds are ignored. Nested sessions and subagent events are excluded. The integration tracks the main conversation, not a hierarchy of background agents. Startup trust/login dialogs and provider flows without hooks remain Unknown.
+An approval remains Blocked until the next model request, since Codex's approval hook has no tool-call ID to match against parallel completions. Reports carry session/turn identity and an emission time. Independent tool reports can arrive out of order; each tool's latest report and the boundaries that resolve waits prevent older reports from reopening answered questions or approvals. A delayed async question can still mark a completed turn Blocked, because Stop does not answer it. Reports from earlier turns, duplicates, unsupported events, and reports older than 30 seconds are ignored. Nested launches and subagent events are excluded. Startup trust/login dialogs and provider flows without hooks remain Unknown.
 
-Working/Blocked expires after five minutes without a supported event, checked
+[GusttyCodexRunState](../Sources/Features/Gustty/GusttyCodexRunState.swift) combines
+these states into one row per launch. Recent Needs input reports take priority
+over Working. Hook ordering, pending waits and expiry remain local to each
+conversation. A side turn's Stop or SessionEnd cannot end the main turn.
+Selecting another main with a non-fork SessionStart supersedes unanswered
+questions from the previous main's already-ended turn. Recent running turns
+continue contributing. Failed/cancelled model requests stop counting as running
+work without erasing other pending input; a newer PreModelRequest or prompt can
+reactivate work, but a delayed pre-request hook cannot undo a later failure.
+Once no work or waits remain, a side completion can override an earlier main
+interrupt. A failed/cancelled request in the current main remains visible ahead
+of side completions until the main retries, receives a new prompt, ends its turn,
+or is replaced. Its failure does not count as ongoing work.
+A side completion's time must be newer than the main's latest report or
+selection; a later compaction hook doesn't make an old Done report new again.
+
+Codex can unsubscribe a side chat without SessionEnd, so the row doesn't count
+open chat panes or infer which one is displayed. After five minutes without a
+supported report, secondary conversations stop contributing to the summary.
+This is an inactivity policy, not confirmation that a side chat closed. The
+main's own expired work still shows Unknown. Inactive side states are kept when
+space permits so accepted reports for the same turn can reactivate them.
+Tracking is bounded to 64 conversations; closed and superseded identities stay
+through the hook freshness window, and expired secondary states are reclaimable.
+
+The store compares the sets of conversations reporting Needs input before and
+after each accepted hook. A newly blocked conversation can notify even when the
+row was already blocked; duplicate reports, polling and falling back to an older
+wait cannot. Focus, dismissal and notification preferences still apply. Timer
+cleanup updates the row silently, without a completion toast or unseen badge.
+
+[GusttyCodexConversationMetadata](../Sources/Features/Gustty/GusttyCodexConversationMetadata.swift)
+distinguishes saved side chats from ordinary forks for restoration. The hook
+adapter classifies only SessionStart and UserPromptSubmit. A null
+`transcript_path` identifies an otherwise unclassified conversation as ephemeral;
+it cannot downgrade a verified persistent or side classification. With a rollout
+path, the adapter reads at most 512 KiB of the first
+`session_meta` record under that launch's Codex home. It validates the file and
+session UUID, decoding only `id`, `thread_source` and `attached_thread`. Only the
+resulting classification crosses the socket; paths, instructions and transcript
+contents are not retained. Missing or unfamiliar metadata leaves an additional
+fork unclassified and preserves an already observed or restored main conversation.
+Symlinked `sessions` and `archived_sessions` roots are supported; individual files
+resolving outside those roots remain excluded. The size limit excludes the newline.
+
+Each conversation's Working/Blocked expires after five minutes without a supported event, checked
 by the store every five seconds. The reducer's identity/time checks and the
 source tests are the reference for event ordering.
 
@@ -555,6 +602,9 @@ Only allowlisted lifecycle metadata crosses the socket. Hooks return empty JSON 
 provider-owned conversation reference, not a prompt. The archive contains the
 provider, session UUID (or app-owned unused-launch UUID), cwd, supported launch
 options, last known activity and optional `CODEX_HOME` / `CLAUDE_CONFIG_DIR`.
+An empty `CODEX_HOME` uses `HOME/.codex`, falling back to the account home when
+`HOME` is unset or empty. A custom `HOME/.codex` is captured as the Codex
+configuration directory so hooks, discovery and restoration use the same home.
 Transcripts, credentials and the whole environment are not archived.
 
 An unused interactive Codex launch can be saved before its first hook if it has
@@ -564,8 +614,17 @@ For untouched resume/picker selections,
 [GusttyCodexSessionMetadata](../Sources/Features/Gustty/GusttyCodexSessionMetadata.swift)
 identifies the tracked process's open writable rollout within that launch's
 Codex home. It checks file metadata, without reading transcripts or choosing the
-newest file. Ambiguous/unavailable metadata waits for an accepted hook. Later
-hooks and session-end reports remain authoritative.
+newest file. Ambiguous/unavailable metadata keeps discovery polling until a main
+hook or successful seeding; side hooks leave discovery running. Seeding preserves
+existing conversation state and rejects known side/ephemeral identities. Later
+main hooks and session-end reports remain authoritative.
+
+The run reducer keeps the main resume target separate from aggregate status.
+Side-chat events cannot change its history UUID, working directory or saved
+activity, and ending a side chat cannot clear it. Ordinary main-conversation
+changes still update the target. If later metadata disqualifies a tentative main
+selection, the previous eligible main and its saved reference are restored.
+Ephemeral conversations cannot be resumed.
 
 The restored summary survives startup and repeated saves of the same session.
 New activity replaces it; turn IDs and pending questions/approvals are never

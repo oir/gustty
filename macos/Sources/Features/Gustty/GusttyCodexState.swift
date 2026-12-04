@@ -3,6 +3,8 @@ import Foundation
 /// Only lifecycle metadata crosses the socket. Prompts, tool arguments/results,
 /// assistant messages, and transcript paths are deliberately not retained.
 struct GusttyCodexEvent: Codable, Sendable {
+    enum ConversationKind: String, Codable, Sendable { case persistent, ephemeral, side }
+
     let name: String
     let sessionID: String
     var turnID: String?
@@ -11,12 +13,14 @@ struct GusttyCodexEvent: Codable, Sendable {
     var outcome: String?
     var source: String?
     var workingDirectory: String?
+    var conversationKind: ConversationKind?
     let emittedAt: TimeInterval
 
     static let names = ["SessionStart", "SessionEnd", "UserPromptSubmit", "PreModelRequest",
                         "PostModelRequest", "PreToolUse", "PermissionRequest", "PostToolUse", "Stop", "Interrupt"]
 
-    static func decodeHook(_ data: Data, now: TimeInterval, inheritedSession: String? = nil) throws -> Self? {
+    static func decodeHook(_ data: Data, now: TimeInterval, inheritedSession: String? = nil,
+                           configurationDirectory: String? = nil) throws -> Self? {
         let value = try JSONSerialization.jsonObject(with: data)
         guard let input = value as? [String: Any],
               let name = input["hook_event_name"] as? String, names.contains(name),
@@ -28,7 +32,9 @@ struct GusttyCodexEvent: Codable, Sendable {
         return .init(name: name, sessionID: session, turnID: input["turn_id"] as? String,
                      toolName: input["tool_name"] as? String, toolID: input["tool_use_id"] as? String,
                      outcome: input["status"] as? String, source: input["source"] as? String,
-                     workingDirectory: input["cwd"] as? String, emittedAt: now)
+                     workingDirectory: input["cwd"] as? String,
+                     conversationKind: GusttyCodexConversationMetadata.kind(input, configurationDirectory: configurationDirectory),
+                     emittedAt: now)
     }
 
     static func validID(_ value: String) -> Bool {
@@ -38,20 +44,33 @@ struct GusttyCodexEvent: Codable, Sendable {
 
 /// A conservative reducer: only an explicit new prompt starts a new turn. Late
 /// events from a finished turn cannot turn Done back into Working.
-struct GusttyCodexState: GusttyAgentState {
+struct GusttyCodexConversationState: GusttyAgentState {
     static let staleInterval: TimeInterval = 300
     private(set) var sessionID: String?
     private(set) var turnID: String?
     private(set) var status: GusttyAgentStatus = .unknown
     private(set) var detail: String? = "Waiting for hooks"
     private(set) var lastEvent: TimeInterval = 0
-    private var turnEnded = false
+    private(set) var turnEnded = false
+    private(set) var turnInterrupted = false
+    private(set) var sessionEnded = false
+    private(set) var reportsExpired = false
     private var waitingTools: Set<String> = []
     private var asyncInputPending = false
     private var permissionPending = false
     private var restored = false
     private var order = GusttyHookOrder()
     private var asyncInputEventAt: TimeInterval = 0
+    private var modelFailureAt: TimeInterval?
+
+    private var hasPendingInput: Bool { asyncInputPending || permissionPending || !waitingTools.isEmpty }
+
+    var hasModelFailure: Bool { modelFailureAt != nil && !turnEnded && !sessionEnded }
+
+    var hasUnfinishedWork: Bool {
+        guard !sessionEnded, !turnInterrupted else { return false }
+        return hasPendingInput || modelFailureAt == nil && turnID != nil && !turnEnded
+    }
 
     init(resuming session: GusttyAgentResume? = nil) {
         guard let session else { return }
@@ -59,6 +78,8 @@ struct GusttyCodexState: GusttyAgentState {
         restored = true
         (status, detail) = session.restoredState
     }
+
+    init(tracking sessionID: String) { self.sessionID = sessionID }
 
     mutating func apply(_ event: GusttyCodexEvent, now: TimeInterval) -> Bool {
         let independent = ["PreToolUse", "PostToolUse", "PermissionRequest", "PreModelRequest"].contains(event.name)
@@ -69,11 +90,13 @@ struct GusttyCodexState: GusttyAgentState {
             guard let turn = event.turnID, GusttyCodexEvent.validID(turn) else { return false }
         }
         if event.name == "SessionStart" {
-            if sessionID != event.sessionID {
+            guard sessionID == nil || sessionID == event.sessionID else { return false }
+            if sessionID == nil || sessionEnded {
                 self = Self()
                 sessionID = event.sessionID
             }
             lastEvent = event.emittedAt
+            reportsExpired = false
             if turnID == nil, !restored { detail = "Ready" }
             return true
         }
@@ -84,6 +107,7 @@ struct GusttyCodexState: GusttyAgentState {
             status = .unknown
             detail = "Session ended"
             turnEnded = true
+            sessionEnded = true
         } else {
             guard let turn = event.turnID, GusttyCodexEvent.validID(turn) else { return false }
             if event.name == "UserPromptSubmit" {
@@ -91,7 +115,10 @@ struct GusttyCodexState: GusttyAgentState {
                 turnID = turn
                 order = GusttyHookOrder(turnStartedAt: event.emittedAt)
                 asyncInputEventAt = 0
+                modelFailureAt = nil
                 turnEnded = false
+                turnInterrupted = false
+                sessionEnded = false
                 waitingTools.removeAll()
                 asyncInputPending = false
                 permissionPending = false
@@ -101,7 +128,7 @@ struct GusttyCodexState: GusttyAgentState {
                 let asyncQuestion = ["PreToolUse", "PostToolUse"].contains(event.name)
                     && event.toolName == "request_user_input_async"
                 guard turnID == turn, event.emittedAt > order.turnStartedAt,
-                      !turnEnded || (asyncQuestion && (status == .done || asyncInputPending && status == .blocked)) else { return false }
+                      !turnEnded || (asyncQuestion && (status == .done || asyncInputPending && (status == .blocked || reportsExpired))) else { return false }
                 switch event.name {
                 case "PermissionRequest":
                     // Codex's approval event has no tool-call ID. Keep it blocked
@@ -132,15 +159,17 @@ struct GusttyCodexState: GusttyAgentState {
                 case "PreModelRequest":
                     guard order.acceptPermission(at: event.emittedAt) else { return false }
                     permissionPending = false
+                    // A retry starts work again. A delayed hook for the failed
+                    // request must not undo its later failure report.
+                    if event.emittedAt > (modelFailureAt ?? 0) { modelFailureAt = nil }
                 case "PostModelRequest":
                     if event.outcome == "failed" || event.outcome == "cancelled" {
-                        status = .unknown
-                        detail = "Model request did not complete"
-                        lastEvent = event.emittedAt
-                        return true
-                    }
+                        modelFailureAt = event.emittedAt
+                    } else { modelFailureAt = nil }
                 case "Stop":
                     // Finishing a turn does not answer a pending async question.
+                    waitingTools.removeAll()
+                    permissionPending = false
                     status = asyncInputPending ? .blocked : .done
                     detail = asyncInputPending ? "Needs input" : nil
                     turnEnded = true
@@ -148,11 +177,12 @@ struct GusttyCodexState: GusttyAgentState {
                     status = .unknown
                     detail = "Interrupted"
                     turnEnded = true
+                    turnInterrupted = true
                 default: break
                 }
                 if !turnEnded {
-                    status = permissionPending || asyncInputPending || !waitingTools.isEmpty ? .blocked : .working
-                    detail = status == .blocked ? "Needs input" : nil
+                    status = hasPendingInput ? .blocked : modelFailureAt == nil ? .working : .unknown
+                    detail = hasPendingInput ? "Needs input" : modelFailureAt == nil ? nil : "Model request did not complete"
                 } else if asyncQuestion {
                     // Stop does not answer an async question whose hook was delayed.
                     status = .blocked
@@ -161,10 +191,12 @@ struct GusttyCodexState: GusttyAgentState {
             }
         }
         lastEvent = max(lastEvent, event.emittedAt)
+        reportsExpired = false
         return true
     }
 
     mutating func expire(now: TimeInterval) {
+        if hasUnfinishedWork, now - lastEvent >= Self.staleInterval { reportsExpired = true }
         if status == .working || status == .blocked, now - lastEvent >= Self.staleInterval {
             status = .unknown
             detail = "No recent report"
