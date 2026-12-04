@@ -91,9 +91,12 @@ to open windows. An empty value restores `comfortable`.
 
 Icons mode hides status text, but keeps it available in tooltips and VoiceOver.
 Text modes use specific labels such as **Needs input** instead of the generic
-**Blocked**. In `text` mode, a green dot beside the name marks a completion you
-haven't visited. The `icons` and `both` modes show the checkmark without a separate
-dot. Rows keep their height when the folder is hidden or unknown.
+**Blocked**. A green dot beside the name marks a completion you haven't visited
+in `text` mode or with `fixed` sorting. Fixed sorting keeps the green checkmark
+and Done label after a visit, so the dot distinguishes unvisited completions.
+With `priority` sorting, `icons` and `both` show the checkmark without a separate
+dot; visiting the agent moves it to Idle and mutes the checkmark.
+Rows keep their height when the folder is hidden or unknown.
 **Simulated** identifies agents created by test fixtures.
 
 ## Navigation

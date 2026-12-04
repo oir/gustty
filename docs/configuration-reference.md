@@ -63,8 +63,9 @@ order. See [status and ordering](agents.md#status-and-ordering).
 
 Shows a status icon, a text label, or both at the right of an agent row. Icons
 mode keeps status text in tooltips and VoiceOver. The unseen-completion dot
-beside the name appears only in `text` mode; `icons` and `both` use the checkmark
-without a separate dot.
+beside the name appears in `text` mode and in all display modes with `fixed`
+sorting. With `priority` sorting, `icons` and `both` use the checkmark without a
+separate dot; it becomes muted when you visit the agent.
 
 ```ini
 gustty-agent-status-display = both
