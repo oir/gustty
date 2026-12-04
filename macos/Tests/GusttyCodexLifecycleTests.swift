@@ -93,6 +93,40 @@ struct GusttyCodexLifecycleTests {
         #expect(state.status == .done)
     }
 
+    @Test func mainFailureSurvivesSideCompletionUntilWorkResumes() {
+        for outcome in ["failed", "cancelled"] {
+            for recovery in ["PreModelRequest", "UserPromptSubmit"] {
+                var state = GusttyCodexState()
+                for report in [event("UserPromptSubmit", "main", 100),
+                               event("SessionStart", "side", 101, source: "fork", kind: .side),
+                               event("UserPromptSubmit", "side", 102),
+                               event("PostModelRequest", "main", 103, outcome: outcome)] {
+                    #expect(state.apply(report, now: report.emittedAt) == true)
+                }
+                #expect(state.status == .working, "The side conversation still has work in progress")
+                #expect(state.apply(event("Stop", "side", 104), now: 104) == true)
+                #expect(state.status == .unknown && state.detail == "Model request did not complete")
+                #expect(state.sessionID == "main")
+                #expect(state.apply(event(recovery, "main", 105), now: 105) == true)
+                #expect(state.status == .working && state.detail == nil)
+                #expect(state.apply(event("Stop", "main", 106), now: 106) == true)
+                #expect(state.status == .done)
+            }
+        }
+    }
+
+    @Test func interruptAfterMainFailureAllowsNewerSideCompletion() {
+        var state = GusttyCodexState()
+        for report in [event("UserPromptSubmit", "main", 100),
+                       event("SessionStart", "side", 101, source: "fork", kind: .side),
+                       event("UserPromptSubmit", "side", 102),
+                       event("PostModelRequest", "main", 103, outcome: "failed"),
+                       event("Interrupt", "main", 104), event("Stop", "side", 105)] {
+            #expect(state.apply(report, now: report.emittedAt) == true)
+        }
+        #expect(state.status == .done && state.detail == nil && state.sessionID == "main")
+    }
+
     @Test func expiredSideQuestionCanReactivateWithoutASecondSessionStart() {
         var state = GusttyCodexState()
         for report in [event("UserPromptSubmit", "main", 100), event("Stop", "main", 101),

@@ -538,7 +538,10 @@ continue contributing. Failed/cancelled model requests stop counting as running
 work without erasing other pending input; a newer PreModelRequest or prompt can
 reactivate work, but a delayed pre-request hook cannot undo a later failure.
 Once no work or waits remain, a side completion can override an earlier main
-interrupt. Its completion time must be newer than the main's latest report or
+interrupt. A failed/cancelled request in the current main remains visible ahead
+of side completions until the main retries, receives a new prompt, ends its turn,
+or is replaced. Its failure does not count as ongoing work.
+A side completion's time must be newer than the main's latest report or
 selection; a later compaction hook doesn't make an old Done report new again.
 
 Codex can unsubscribe a side chat without SessionEnd, so the row doesn't count

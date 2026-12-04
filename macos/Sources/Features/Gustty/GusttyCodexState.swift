@@ -65,6 +65,8 @@ struct GusttyCodexConversationState: GusttyAgentState {
 
     private var hasPendingInput: Bool { asyncInputPending || permissionPending || !waitingTools.isEmpty }
 
+    var hasModelFailure: Bool { modelFailureAt != nil && !turnEnded && !sessionEnded }
+
     var hasUnfinishedWork: Bool {
         guard !sessionEnded, !turnInterrupted else { return false }
         return hasPendingInput || modelFailureAt == nil && turnID != nil && !turnEnded

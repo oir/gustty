@@ -128,6 +128,30 @@ struct GusttyAgentNotificationTests {
         }
     }
 
+    @Test func sideCompletionDoesNotNotifyWhileMainRequestHasFailed() async throws {
+        for foreground in [true, false] {
+            let f = Fixture(), agent = try await f.addProvider(.codex)
+            f.foreground = foreground
+            await f.codex(agent, "main", "UserPromptSubmit")
+            await f.codex(agent, "side", "SessionStart")
+            await f.codex(agent, "side", "UserPromptSubmit")
+            await f.codex(agent, "main", "PostModelRequest", outcome: "failed")
+            await f.codex(agent, "side", "Stop")
+            try await f.settle()
+            #expect(f.store.agents.first?.status == .unknown)
+            #expect(f.store.agents.first?.statusDetail == "Model request did not complete")
+            #expect(f.store.agents.first?.hasUnseenCompletion == false)
+            #expect(f.store.toasts.isEmpty && f.client.requests.isEmpty)
+
+            await f.codex(agent, "main", "PreModelRequest")
+            await f.codex(agent, "main", "Stop")
+            try await f.settle()
+            #expect(f.store.agents.first?.status == .done && f.store.agents.first?.hasUnseenCompletion == true)
+            #expect(f.store.toasts.count == (foreground ? 1 : 0) && f.client.requests.count == (foreground ? 0 : 1))
+            _ = await f.store.execute(.remove(agent))
+        }
+    }
+
     @Test func expiringSideWaitIsSilentAndLaterMainCompletionStillNotifies() async throws {
         for foreground in [true, false] {
             let f = Fixture(), agent = try await f.addProvider(.codex)

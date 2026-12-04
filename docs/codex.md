@@ -70,6 +70,8 @@ the main conversation's tracking intact. Codex's hooks don't report which chat
 pane you're viewing or reliably report when a side pane closes.
 
 A side turn can show Done after an earlier interruption in the main conversation.
+If the main request failed, its failure remains visible once other work settles,
+until the main retries, receives a new prompt, ends its turn, or is replaced.
 Later main activity takes precedence over older side completions, so opening or
 resuming a main conversation doesn't replay a side chat's old completion alert.
 

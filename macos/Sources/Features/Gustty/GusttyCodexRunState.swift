@@ -160,6 +160,9 @@ struct GusttyCodexState: GusttyAgentState {
         let selected = live.first { $0.state.status == .blocked }?.state
             ?? live.first { $0.state.status == .working }?.state
             ?? live.first { $0.state.status == .unknown && $0.state.hasUnfinishedWork }?.state
+            // Once other work settles, keep the current main's failure visible.
+            // It is not ongoing work and must not pin a replacement main.
+            ?? (main.hasModelFailure ? main : nil)
             ?? completion
             ?? primary?.state
             ?? live.first?.state
