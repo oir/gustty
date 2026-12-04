@@ -163,7 +163,7 @@ struct GusttyAgentsView: View {
              + Text(project.map { " · \($0)" } ?? "").font(.caption).foregroundColor(colors.secondary))
                 .lineLimit(1)
                 .truncationMode(.tail)
-            if agent.hasUnseenCompletion {
+            if appearance.statusDisplay == .text, agent.hasUnseenCompletion {
                 Circle().fill(colors.status.done).frame(width: 6, height: 6)
                     .accessibilityHidden(true)
             }

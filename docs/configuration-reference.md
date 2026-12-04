@@ -62,8 +62,9 @@ order. See [status and ordering](agents.md#status-and-ordering).
 **Default:** `icons` · **Values:** `icons`, `text`, `both`
 
 Shows a status icon, a text label, or both at the right of an agent row. Icons
-mode keeps status text in tooltips and VoiceOver. The unseen-completion dot is
-separate from this setting.
+mode keeps status text in tooltips and VoiceOver. The unseen-completion dot
+beside the name appears only in `text` mode; `icons` and `both` use the checkmark
+without a separate dot.
 
 ```ini
 gustty-agent-status-display = both
@@ -165,14 +166,14 @@ The focused agent gets no popup. See [notification behavior](agents.md#notificat
 
 Controls alerts when an agent finishes a turn. The values have the same meaning
 as [`gustty-agent-notify-needs-input`](#gustty-agent-notify-needs-input).
-Turning this off keeps the sidebar's unseen-completion dot.
+Turning this off keeps the sidebar's completion indicators.
 
 ```ini
 gustty-agent-notify-done = off
 ```
 
-Changing the policy doesn't replay old completions. Visiting the agent clears
-its unseen-completion dot; dismissing a notification does not.
+Changing the policy doesn't replay old completions. Visiting the agent marks
+its completion as seen; dismissing a notification does not.
 
 ## `gustty-agent-sound-needs-input`
 
