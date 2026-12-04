@@ -53,9 +53,8 @@ Gustty doesn't generate summaries or scan repositories for them.
 The sidebar uses the terminal theme's background and foreground colors, with
 muted text for secondary labels. Status indicators and labels use the theme's
 ANSI palette: blue (`palette 4`) for Working and its spinner, yellow/amber
-(`palette 3`) for Needs input, and green (`palette 2`) for Done and its
-unseen-completion dot. All of these colors update when you switch themes or
-reload the configuration.
+(`palette 3`) for Needs input, and green (`palette 2`) for Done indicators.
+All of these colors update when you switch themes or reload the configuration.
 
 A thin bar on the left marks the pane with keyboard focus, using the theme's
 foreground color. It follows both mouse and keyboard navigation, regardless of
@@ -92,8 +91,12 @@ to open windows. An empty value restores `comfortable`.
 
 Icons mode hides status text, but keeps it available in tooltips and VoiceOver.
 Text modes use specific labels such as **Needs input** instead of the generic
-**Blocked**. The green dot beside the name means there's a completion you haven't
-visited. Rows keep their height when the folder is hidden or unknown.
+**Blocked**. A green dot beside the name marks a completion you haven't visited
+in `text` mode or with `fixed` sorting. Fixed sorting keeps the green checkmark
+and Done label after a visit, so the dot distinguishes unvisited completions.
+With `priority` sorting, `icons` and `both` show the checkmark without a separate
+dot; visiting the agent moves it to Idle and mutes the checkmark.
+Rows keep their height when the folder is hidden or unknown.
 **Simulated** identifies agents created by test fixtures.
 
 ## Navigation
@@ -115,18 +118,18 @@ See [Gustty keybindings](keybindings.md#focus-the-next-or-previous-agent) for de
 Use **Window → Focus Next Agent Needing Attention** (**Command-Option-A**) to
 visit a Needs input agent or an unseen Done result in the current window. This
 action follows the sidebar's configured order, includes collapsed groups, skips
-the focused pane and wraps around. Visiting Done clears its green dot. A Needs
-input agent stays in the cycle until it resumes. If no other agent needs
+the focused pane and wraps around. Visiting Done marks the completion as seen.
+A Needs input agent stays in the cycle until it resumes. If no other agent needs
 attention, focus and terminal input stay unchanged. Customize the
 shortcut with [`gustty-keybind`](keybindings.md#focus-the-next-agent-needing-attention).
 
 ## Notifications
 
 When an agent finishes outside the focused terminal, Gustty shows an alert,
-plays Tink by default, and adds a green dot. Visiting that terminal clears the
-dot; hovering or looking at an adjacent split doesn't. Starting new work also
-clears an older completion badge. Set `gustty-agent-notify-done = off` to keep
-only the sidebar indicator.
+plays Tink by default, and marks the completion as unseen in the sidebar.
+Visiting that terminal marks it as seen; hovering or looking at an adjacent split
+doesn't. Starting new work also clears an older unseen completion.
+Set `gustty-agent-notify-done = off` to keep only the sidebar indicator.
 
 Where an enabled alert appears depends on where the agent is:
 
