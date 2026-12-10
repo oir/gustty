@@ -4,6 +4,20 @@ import Testing
 @testable import Ghostty
 
 struct GusttyTerminalEnvironmentTests {
+    @Test func newTerminalsUseCurrentRegistrationsInsteadOfInheritedOnes() {
+        var configuration = Ghostty.SurfaceConfiguration()
+        configuration.environmentVariables["GUSTTY_AGENT_COMMANDS"] = "old-program"
+        configuration.environmentVariables["GUSTTY_DISABLE_CUSTOM_AGENT_INTEGRATION"] = "1"
+        var commands = GusttyAgentCommands()
+        #expect(commands.apply(value: "my-program") == nil)
+        #expect(commands.apply(value: "other-program") == nil)
+        GusttyTerminalEnvironment.prepare(&configuration, terminalID: UUID(), agentCommands: commands)
+        #expect(configuration.environmentVariables["GUSTTY_AGENT_COMMANDS"] == "my-program:other-program")
+        #expect(configuration.environmentVariables["GUSTTY_DISABLE_CUSTOM_AGENT_INTEGRATION"] == "1")
+        GusttyTerminalEnvironment.prepare(&configuration, terminalID: UUID())
+        #expect(configuration.environmentVariables["GUSTTY_AGENT_COMMANDS"] == "")
+    }
+
     @Test func appStartupRemovesInheritedAgentContext() {
         for name in GusttyTerminalEnvironment.agentVariables {
             #expect(getenv(name) == nil, "New GUI apps must not export \(name), even with an empty value")

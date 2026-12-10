@@ -247,6 +247,9 @@ and `agents report` are for [simulated agents](https://github.com/oir/gustty/blo
 real entries are managed by provider events or custom harness reports.
 
 `agents run` tracks a custom foreground executable without adding provider hooks.
+Registering its name with
+[`gustty-agent-command`](configuration-reference.md#gustty-agent-command) lets
+you launch it directly from a supported shell instead of typing the CLI prefix.
 `agents report-custom` reads one versioned JSON report from stdin and obtains its
 agent identity and reporting token from the inherited environment. Its socket
 deadline is half a second. It exits zero on success, one on failure, and is a

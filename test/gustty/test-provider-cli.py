@@ -9,6 +9,7 @@ from pathlib import Path
 import pty
 import select
 import shlex
+import shutil
 import signal
 import socket
 import subprocess
@@ -128,6 +129,7 @@ sys.exit(17)
                            GUSTTY_AGENT_ID="", GUSTTY_AGENT_TOKEN="", CODEX_THREAD_ID="", CLAUDECODE="",
                            GUSTTY_INTEGRATION_SHELL="", GUSTTY_CODEX_WRAPPER="", GUSTTY_CLAUDE_WRAPPER="",
                            GUSTTY_DISABLE_CODEX_INTEGRATION="0", GUSTTY_DISABLE_CLAUDE_INTEGRATION="0",
+                           GUSTTY_AGENT_COMMANDS="", GUSTTY_DISABLE_CUSTOM_AGENT_INTEGRATION="0",
                            CODEX_HOME=str(self.root / "codex-config"), CLAUDE_CONFIG_DIR=str(self.root / "claude-config"))
         environment.update(changes)
         if "GUSTTY_AGENT_PROTOCOL" not in changes:
@@ -159,7 +161,7 @@ sys.exit(17)
     def install_custom_harness(self):
         harness = self.bin / "my-harness"
         harness.write_text("#!" + sys.executable + "\n" + r'''
-import json, os, sys
+import json, os, subprocess, sys
 with open(os.environ["GUSTTY_PROVIDER_TRACE"], "a") as output:
     output.write(json.dumps({"arguments": sys.argv[1:], "pid": os.getpid(), "cwd": os.getcwd(),
                             "agent": os.environ.get("GUSTTY_AGENT_ID"),
@@ -168,10 +170,126 @@ with open(os.environ["GUSTTY_PROVIDER_TRACE"], "a") as output:
                             "executable": os.environ.get("GUSTTY_AGENT_EXECUTABLE"),
                             "resume_token": os.environ.get("GUSTTY_RESUME_TOKEN"),
                             "tty": os.isatty(0) and os.isatty(1)}) + "\n")
+if os.environ.get("GUSTTY_CUSTOM_TEST_REPORT") == "1":
+    for sequence, state in enumerate(("working", "done"), 1):
+        subprocess.run([os.environ["GUSTTY_CLI"], "+gustty", "agents", "report-custom"],
+                       input=json.dumps({"version": 1, "sequence": sequence, "state": state}).encode(),
+                       check=True, timeout=3)
 sys.exit(17)
 ''')
         harness.chmod(0o700)
         return harness
+
+    def test_automatic_custom_launch_preserves_identity_arguments_and_terminal(self):
+        harness = self.install_custom_harness()
+        server = self.server()
+        arguments = ["--model", "two words", "", "$(literal)", "a; b"]
+        status, output, pid = self.invoke(["agents", "auto-custom", "--", "my-harness", *arguments],
+            environment=self.environment(GUSTTY_AGENT_COMMANDS="other:my-harness"), terminal=True)
+        self.assertEqual(status, 17, output)
+        self.assertEqual(len(server.requests), 1)
+        self.assertEqual(server.requests[0]["name"], "my-harness")
+        self.assertEqual(server.requests[0]["customLaunch"], {"app": "my-harness", "executable": str(harness)})
+        self.assertEqual(server.requests[0]["processID"], pid)
+        run = self.calls()[0]
+        self.assertEqual((run["arguments"], run["pid"], run["tty"], run["agent"], run["token"], run["protocol"]),
+                         (arguments, pid, True, self.agent, self.agent_token, "1"))
+
+    def test_automatic_custom_launch_bypasses_unregistered_nested_disabled_and_non_tty(self):
+        self.install_custom_harness()
+        server = self.server()
+        cases = [(False, {}), (True, {"GUSTTY_AGENT_COMMANDS": "other"}),
+                 (True, {"GUSTTY_AGENT_COMMANDS": ""}), (True, {"GUSTTY_DISABLE_CUSTOM_AGENT_INTEGRATION": "1"}),
+                 (True, {"GUSTTY_TERMINAL_ID": ""}), (True, {"GUSTTY_AGENT_ID": "parent"}),
+                 (True, {"CODEX_THREAD_ID": "parent"}), (True, {"CLAUDECODE": "1"})]
+        for terminal, changes in cases:
+            with self.subTest(terminal=terminal, changes=changes):
+                environment = dict(self.environment(GUSTTY_AGENT_COMMANDS="my-harness"), **changes)
+                status, output, pid = self.invoke(["agents", "auto-custom", "--", "my-harness", "hello"],
+                    environment=environment, terminal=terminal)
+                self.assertEqual(status, 17, output)
+                run = self.calls()[-1]
+                self.assertEqual((run["arguments"], run["pid"], run["agent"], run["protocol"]),
+                                 (["hello"], pid, environment["GUSTTY_AGENT_ID"], None))
+        self.assertEqual(server.requests, [])
+
+    def test_automatic_custom_launch_falls_back_on_registration_failure(self):
+        self.install_custom_harness()
+        server = self.server(lambda _: {"version": 1, "ok": False, "error": {"code": "agent_exists", "message": "Occupied"}})
+        for socket_path in (self.path, self.root / "missing.sock"):
+            with self.subTest(socket=socket_path):
+                status, output, pid = self.invoke(["agents", "auto-custom", "--", "my-harness", "two words", ""],
+                    environment=self.environment(GUSTTY_AGENT_COMMANDS="my-harness", GUSTTY_SOCKET=str(socket_path)), terminal=True)
+                self.assertEqual(status, 17, output)
+                self.assertIn(b"starting my-harness normally", output)
+                run = self.calls()[-1]
+                self.assertEqual((run["arguments"], run["pid"], run["agent"], run["protocol"]),
+                                 (["two words", ""], pid, "", None))
+        self.assertEqual(len(server.requests), 1)
+
+    def test_custom_path_lookup_skips_directories_and_honors_empty_components(self):
+        harness = self.install_custom_harness()
+        (self.root / "my-harness").mkdir()
+        server = self.server()
+        status, output, _ = self.invoke(["agents", "auto-custom", "--", "my-harness"], terminal=True,
+            environment=self.environment(GUSTTY_AGENT_COMMANDS="my-harness", PATH=":" + str(self.bin)))
+        self.assertEqual(status, 17, output)
+        self.assertEqual(server.requests[-1]["customLaunch"]["executable"], str(harness))
+        local = self.root / "local-harness"
+        harness.rename(local)
+        status, output, _ = self.invoke(["agents", "auto-custom", "--", "local-harness"], terminal=True,
+            environment=self.environment(GUSTTY_AGENT_COMMANDS="local-harness", PATH=str(self.bin) + ":"))
+        self.assertEqual(status, 17, output)
+        self.assertEqual(Path(server.requests[-1]["customLaunch"]["executable"]).resolve(), local.resolve())
+
+    def test_codex_and_claude_path_lookup_skips_directories_and_honors_empty_components(self):
+        server = self.server()
+        for provider in ("codex", "claude"):
+            # A same-named directory at the first PATH entry must not prevent
+            # launching the executable at a later entry.
+            local = self.root / provider
+            local.mkdir()
+            with self.subTest(provider=provider, path="directory first"):
+                status, output, pid = self.invoke(["agents", "auto-" + provider, "--"], terminal=True,
+                    environment=self.environment(PATH=":" + str(self.bin)))
+                self.assertEqual(status, 17, output)
+                self.assertEqual(server.requests[-1]["command"], "agents.register-" + provider)
+                self.assertEqual((self.calls()[-1]["pid"], self.calls()[-1]["agent"]), (pid, self.agent))
+            local.rmdir()
+            (self.bin / provider).rename(local)
+            for path in (":" + str(self.bin), str(self.bin) + ":", ""):
+                with self.subTest(provider=provider, path=path):
+                    status, output, pid = self.invoke(["agents", "auto-" + provider, "--"], terminal=True,
+                        environment=self.environment(PATH=path))
+                    self.assertEqual(status, 17, output)
+                    self.assertEqual(server.requests[-1]["command"], "agents.register-" + provider)
+                    self.assertEqual(server.requests[-1]["processID"], pid)
+                    self.assertEqual((self.calls()[-1]["pid"], self.calls()[-1]["agent"]), (pid, self.agent))
+
+    def test_registered_commands_report_through_real_shell_wrappers(self):
+        self.install_custom_harness()
+        server = self.server()
+        integration = Path(__file__).resolve().parents[2] / "src/shell-integration/gustty"
+        for shell, flags in [("zsh", ["-f"]), ("bash", ["--noprofile", "--norc"]), ("fish", ["--no-config"])]:
+            executable = shutil.which(shell)
+            if executable is None:
+                continue
+            with self.subTest(shell=shell):
+                script = f"source {shlex.quote(str(integration / ('integration.' + shell)))}\nmy-harness 'two words' ''"
+                before = len(server.requests)
+                status, output, _ = self.invoke([], terminal=True,
+                    command=[executable, *flags, "-c", script],
+                    environment=self.environment(GUSTTY_CLI=str(self.binary), GUSTTY_AGENT_COMMANDS="my-harness",
+                                                 GUSTTY_CUSTOM_TEST_REPORT="1"))
+                self.assertEqual(status, 17, output)
+                requests = server.requests[before:]
+                self.assertEqual([r["command"] for r in requests],
+                                 ["agents.register-custom", "agents.custom-report", "agents.custom-report"])
+                self.assertEqual([r["customReport"]["state"] for r in requests[1:]], ["working", "done"])
+                self.assertTrue(all(r["agentToken"] == self.agent_token for r in requests[1:]))
+                run = self.calls()[-1]
+                self.assertEqual((run["arguments"], run["pid"], run["tty"], run["agent"]),
+                                 (["two words", ""], requests[0]["processID"], True, self.agent))
 
     def test_custom_harness_preserves_argv_pid_tty_and_exit_status(self):
         harness = self.install_custom_harness()
@@ -610,9 +728,9 @@ sys.exit(17)
         self.assertEqual(server.requests, [])
         self.assertEqual(self.calls(), [])
 
-    def invoke(self, arguments, *, environment=None, input=b"", terminal=False):
+    def invoke(self, arguments, *, environment=None, input=b"", terminal=False, command=None):
         ProviderCLITests.invocation_count += 1
-        command = [str(self.binary), "+gustty", *arguments]
+        command = command or [str(self.binary), "+gustty", *arguments]
         environment = environment or self.environment()
         if not terminal:
             process = subprocess.Popen(command, env=environment, cwd=self.root, stdin=subprocess.PIPE,

@@ -232,6 +232,16 @@ It checks report ordering, launch-token isolation, status and resume clearing,
 literal launch arguments, PID/TTY preservation, failed-exec cleanup and exact
 argv/cwd restoration. These checks use a disposable executable and private socket.
 
+`GusttyAgentCommandTests`, the config-loader and terminal-environment tests cover
+registration validation, includes, resets, reloads and the per-pane command list.
+`test-agent-shell.py` checks registered command wrappers in zsh, bash and fish,
+including alias startup order, preservation of functions/built-ins/keywords,
+bypasses and literal argument forwarding.
+`test-provider-cli.py` also runs those wrappers in private PTYs against the built
+CLI, registering a disposable harness and reporting Working/Done. It checks
+automatic-launch fallback, nested launches and PATH lookup for custom harnesses,
+Codex and Claude without using the desktop or a real agent account.
+
 ## Live provider checks
 
 Automated providers are substitutes. After their checks pass, validate an actual
@@ -279,6 +289,16 @@ check with Claude Code 2.1.329: SessionStart/Ready, Working/Done, an actual
 AskUserQuestion, a command approval, reply/batch recovery, correct session UUID
 and SessionEnd. Sidebar rendering, toast routing/focus and GUI process-exit
 removal are separate checks.
+
+A headless hook capture with Claude Code 2.1.336 covered `/btw` both while idle
+and during a main response, followed by another main prompt with a question.
+The overlapping side answer emitted `SubagentStop` with the main prompt ID,
+without a side-question start hook. Main completion and subsequent prompt/tool
+reports retained their expected IDs. The idle side answer used a different
+prompt ID. [Side-question regression tests](../../macos/Tests/GusttyClaudeSideQuestionTests.swift)
+exercise the production decoder and reducer with these event sequences, plus
+main permission waits and failures. This capture does not validate sidebar
+rendering or add status support for the side question itself.
 
 To repeat the headless check with a verified built app:
 

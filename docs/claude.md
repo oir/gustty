@@ -56,6 +56,10 @@ Working/Blocked becomes Unknown after five minutes without a supported report.
 The adapter doesn't track startup, login or trust dialogs, MCP elicitation,
 brief-mode questions, background agents or remote sessions.
 
+The sidebar follows the main conversation while you use `/btw`. Side questions
+have no separate status or completion alert in Gustty. Finishing a side answer
+doesn't mark the main turn Done or change the session saved for restoration.
+
 Claude's own settings control its notifications. Gustty's quiet policy only
 affects notifications it creates. See the
 [test guide](https://github.com/oir/gustty/blob/main/test/gustty/README.md#claude-compatibility)

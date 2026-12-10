@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise shipped Codex/Claude shell wrappers without an app, account or model."""
+"""Exercise shipped agent shell wrappers without an app, account or model."""
 
 from itertools import product
 import json
@@ -70,6 +70,7 @@ class AgentShellTests(unittest.TestCase):
             environment = dict(os.environ, PATH=str(root) + os.pathsep + os.environ.get("PATH", ""),
                                GUSTTY_CLI=str(cli), GUSTTY_TERMINAL_ID="00000000-0000-4000-8000-000000000001",
                                GUSTTY_DISABLE_CODEX_INTEGRATION="0", GUSTTY_DISABLE_CLAUDE_INTEGRATION="0",
+                               GUSTTY_AGENT_COMMANDS="", GUSTTY_DISABLE_CUSTOM_AGENT_INTEGRATION="0",
                                GUSTTY_SHELL_TEST_LOG=str(log),
                                GUSTTY_SHELL_CONTEXT_LOG=str(root / "contexts.jsonl"),
                                GUSTTY_SHELL_REPORT_GATE=str(root / "prompt-returned"),
@@ -110,6 +111,115 @@ class AgentShellTests(unittest.TestCase):
             if include_context:
                 return result, record, contexts
             return result, record
+
+    def test_registered_custom_commands_preserve_arguments_and_exit_status(self):
+        for name in SHELLS:
+            for program in ("my-program", "other.agent_v2"):
+                with self.subTest(shell=name, program=program):
+                    result, record = self.run_shell(name, provider_name=program,
+                        changes={"GUSTTY_AGENT_COMMANDS": "my-program:other.agent_v2:my-program"},
+                        command=program + " 'two words' '' '$(nope)' 'a; b' --unknown-flag")
+                    self.assertEqual(result.returncode, 23, result.stderr)
+                    self.assertEqual(record, {"kind": "wrapper", "arguments": [
+                        "+gustty", "agents", "auto-custom", "--", program, "two words", "", "$(nope)", "a; b", "--unknown-flag"]})
+
+    def test_custom_wrappers_preserve_functions_and_explicit_bypass_aliases(self):
+        for name in SHELLS:
+            definitions = (["function my-program; command my-program custom $argv; end", "alias my-program 'command my-program custom'"]
+                           if name == "fish" else [
+                               'my-program() { command my-program custom "$@"; }',
+                               "alias my-program='command my-program custom'"])
+            for definition in definitions:
+                with self.subTest(shell=name, definition=definition):
+                    result, record = self.run_shell(name, provider_name="my-program", before=definition,
+                        changes={"GUSTTY_AGENT_COMMANDS": "my-program"})
+                    self.assertEqual(result.returncode, 17, result.stderr)
+                    self.assertEqual(record["arguments"], ["custom", "two words", "", "--model=a b"])
+                    self.assertNotIn("error", result.stderr.lower())
+
+    def test_custom_alias_options_reach_integration_in_either_startup_order(self):
+        for name, alias_first in product(("zsh", "bash"), (True, False)):
+            with self.subTest(shell=name, alias_first=alias_first):
+                alias = "alias my-program='my-program --model example'"
+                command = "my-program 'two words' ''"
+                # A command entered at the next prompt is parsed after the
+                # alias definition, including when integration ran first.
+                result, record = self.run_shell(name, provider_name="my-program",
+                    before=alias if alias_first else "", command=command if alias_first else alias + "\neval " + shlex.quote(command),
+                    changes={"GUSTTY_AGENT_COMMANDS": "my-program"})
+                self.assertEqual(result.returncode, 23, result.stderr)
+                self.assertEqual(record, {"kind": "wrapper", "arguments": [
+                    "+gustty", "agents", "auto-custom", "--", "my-program", "--model", "example", "two words", ""]})
+
+    def test_custom_alias_does_not_hide_an_existing_function_or_builtin(self):
+        for name in ("zsh", "bash"):
+            with self.subTest(shell=name, kind="function"):
+                result, record = self.run_shell(name, provider_name="my-program",
+                    before='function my-program { command my-program custom "$@"; }\nalias my-program="my-program --model example"',
+                    changes={"GUSTTY_AGENT_COMMANDS": "my-program"})
+                self.assertEqual(result.returncode, 17, result.stderr)
+                self.assertEqual(record, {"kind": "provider", "arguments": [
+                    "custom", "--model", "example", "two words", "", "--model=a b"]})
+            with self.subTest(shell=name, kind="builtin"):
+                result, record = self.run_shell(name, before="alias echo='echo aliased'",
+                    command="echo preserved", changes={"GUSTTY_AGENT_COMMANDS": "echo"})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("aliased preserved", result.stdout)
+                self.assertIsNone(record)
+
+    def test_custom_registration_leaves_shell_commands_and_stock_functions_intact(self):
+        for name in SHELLS:
+            names = ["echo", "printf", "if", "for", "command", "source", "time", "cd", "eval", "read",
+                     "set", "return", "type", "true", "false", "test", "break", "continue", "while", "builtin"]
+            if name == "fish":
+                names.append("fish_prompt")
+                query = "functions -- " + " ".join(names) + " | string collect"
+                before = "type --type cd fish_prompt >/dev/null\nset gustty_test_functions (" + query + ")"
+                command = ("set gustty_test_after (" + query + ")\n" +
+                           'test "$gustty_test_functions" = "$gustty_test_after"; or exit 81\necho preserved')
+            else:
+                query = ("builtin declare -f -- " if name == "bash" else "builtin functions -- ") + " ".join(names)
+                before = "gustty_test_functions=\"$(" + query + ")\""
+                command = ("gustty_test_after=\"$(" + query + ")\"\n" +
+                           '[[ "$gustty_test_functions" == "$gustty_test_after" ]] || exit 81\necho preserved')
+            with self.subTest(shell=name):
+                result, record = self.run_shell(name, before=before, command=command,
+                    changes={"GUSTTY_AGENT_COMMANDS": ":".join(names)})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("preserved", result.stdout)
+                self.assertIsNone(record)
+
+    def test_custom_wrappers_bypass_without_context_or_when_disabled_or_nested(self):
+        for name in SHELLS:
+            for change in [{"GUSTTY_TERMINAL_ID": None}, {"GUSTTY_CLI": None}, {"GUSTTY_AGENT_COMMANDS": "other-program"},
+                           {"GUSTTY_DISABLE_CUSTOM_AGENT_INTEGRATION": "1"}, {"GUSTTY_AGENT_ID": "parent"},
+                           {"CODEX_THREAD_ID": "parent"}, {"CLAUDECODE": "1"}]:
+                with self.subTest(shell=name, change=change):
+                    result, record = self.run_shell(name, provider_name="my-program",
+                        changes={"GUSTTY_AGENT_COMMANDS": "my-program", **change})
+                    self.assertEqual(result.returncode, 17, result.stderr)
+                    self.assertEqual(record["kind"], "provider")
+
+    def test_custom_commands_bypass_with_command_and_fall_back_without_launcher(self):
+        for name in SHELLS:
+            commands = ["command my-program hello", "command /bin/sh -c 'my-program hello'",
+                        ("set -e GUSTTY_CLI\n" if name == "fish" else "unset GUSTTY_CLI\n") + "my-program hello"]
+            for command in commands:
+                with self.subTest(shell=name, command=command):
+                    result, record = self.run_shell(name, provider_name="my-program", command=command,
+                        changes={"GUSTTY_AGENT_COMMANDS": "my-program"})
+                    self.assertEqual(result.returncode, 17, result.stderr)
+                    self.assertEqual(record, {"kind": "provider", "arguments": ["hello"]})
+
+    def test_custom_registration_text_cannot_execute_shell_syntax_or_replace_providers(self):
+        for name in SHELLS:
+            changes = {"GUSTTY_AGENT_COMMANDS": "codex:claude:gustty:ghostty:bad name:a;echo INJECTED:a$(echo INJECTED):a'quote:../path:\n"}
+            with self.subTest(shell=name):
+                result, record = self.run_shell(name, changes=changes)
+                self.assertEqual(result.returncode, 23, result.stderr)
+                self.assertEqual(record["arguments"][2], "auto-codex")
+                self.assertNotIn("INJECTED", result.stdout + result.stderr)
+                self.assertNotIn("syntax error", result.stderr.lower())
 
     def test_arguments_paths_and_exit_status(self):
         for name, provider_name in product(SHELLS, ("codex", "claude")):

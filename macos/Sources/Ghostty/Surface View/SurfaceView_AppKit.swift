@@ -394,7 +394,8 @@ extension Ghostty {
             gusttyLaunchWorkingDirectory = surface_cfg.workingDirectory
             #if DEBUG || GUSTTY_LOCAL_BUILD
             if GusttyWindowController.isEnabled {
-                GusttyTerminalEnvironment.prepare(&surface_cfg, terminalID: id)
+                let commands = (NSApplication.shared.delegate as? AppDelegate)?.ghostty.gusttyConfiguration.agentCommands ?? .init()
+                GusttyTerminalEnvironment.prepare(&surface_cfg, terminalID: id, agentCommands: commands)
             }
             #endif
             let surface = surface_cfg.withCValue(view: self) { surface_cfg_c in

@@ -4,6 +4,35 @@ import Testing
 @testable import Ghostty
 
 struct GusttyConfigLoaderTests {
+    @MainActor @Test func agentCommandsFollowLayersIncludesResetAndReload() throws {
+        let files = try Files()
+        let base = try files.write("ghostty", "gustty-agent-command = inherited-agent\n")
+        try files.write("gustty", "gustty-agent-command = my-program\nconfig-file = agents\n")
+        try files.write("agents", "gustty-agent-command = my-program\ngustty-agent-command = other-program\n")
+        let raw = try #require(ghostty_config_new())
+        try GusttyConfigLoader.load(into: raw, overrides: files.overlay,
+                                    loadInherited: { ghostty_config_load_file($0, base.path) }, loadArguments: { _ in })
+        let config = Ghostty.Config(config: raw, finalize: true)
+        #expect(config.errors.isEmpty)
+        #expect(config.gustty.agentCommands.names == ["inherited-agent", "my-program", "other-program"])
+        let clone = Ghostty.Config(clone: raw, gustty: config.gustty)
+        #expect(clone.gustty.agentCommands == config.gustty.agentCommands)
+
+        let editable = try TemporaryConfig("""
+        gustty-agent-command = old-program
+        gustty-agent-command =
+        gustty-agent-command = "my-program"
+        gustty-agent-command = my-program --flag
+        """)
+        #expect(editable.gustty.agentCommands.names == ["my-program"])
+        #expect(editable.errors.count == 1)
+        #expect(editable.errors.first?.contains("gustty-agent-command: expected a command name") == true)
+        try editable.reload("gustty-agent-command = new-program\n")
+        #expect(editable.gustty.agentCommands.names == ["new-program"] && editable.errors.isEmpty)
+        try editable.reload("# Removed the registrations\n")
+        #expect(editable.gustty.agentCommands.names.isEmpty && editable.errors.isEmpty)
+    }
+
     @MainActor @Test func providerVersionChecksFollowConfigLayersAndReloads() throws {
         let files = try Files()
         let base = try files.write("ghostty", "gustty-codex-version-check = false\n")

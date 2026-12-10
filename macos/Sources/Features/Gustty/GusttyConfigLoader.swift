@@ -79,6 +79,7 @@ enum GusttyConfigLoader {
             # gustty-agent-sound-done = tink
             # gustty-codex-version-check = true
             # gustty-claude-version-check = true
+            # gustty-agent-command = my-harness
             # gustty-keybind = super+alt+a=focus_next_attention
             # gustty-keybind = super+alt+j=focus_next_agent
             # gustty-keybind = super+alt+k=focus_previous_agent

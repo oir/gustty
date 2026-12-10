@@ -462,6 +462,22 @@ Independent `GUSTTY_DISABLE_CODEX_INTEGRATION` and
 Tracking failure starts the original CLI normally; failed exec unregisters the
 attempt before fallback. Explicit launchers continue to report errors directly.
 
+`gustty-agent-command` adds custom executable names to the same shell integration.
+The app exports the effective, bounded list as `GUSTTY_AGENT_COMMANDS` for each
+new terminal, replacing inherited registrations even when the new list is empty.
+Reloading affects newly created panes; existing shells keep their snapshot.
+`gustty/integration.{zsh,bash,fish}` validates each name before defining a function,
+preserves existing functions and built-ins, and calls the internal
+`agents auto-custom -- COMMAND ...` entry point. zsh/bash lookup checks past
+aliases for those protected commands, allowing aliases that only add options
+to reach the wrapper regardless of startup order. Fish aliases remain functions
+and are not wrapped. The launcher checks the exact registration, foreground TTY,
+absence of an enclosing agent and the
+`GUSTTY_DISABLE_CUSTOM_AGENT_INTEGRATION` opt-out before using the existing custom
+registration/reporting contract. It forwards arguments without provider-specific
+classification or hooks. Failed registration falls back to the executable;
+`command NAME`, paths and `env NAME` bypass the shell function.
+
 Each terminal receives `GUSTTY_TERMINAL_ID`, `GUSTTY_SOCKET` and `GUSTTY_CLI`.
 Launchers register without selecting a pane; process exit removes the row even
 without a SessionEnd hook. Internal `agents codex-hook` / `agents claude-hook`
@@ -593,6 +609,16 @@ The adapter maps these [documented hooks](https://code.claude.com/docs/en/hooks)
 | `StopFailure`, `SessionEnd`                                  | Unknown; actual process exit removes the row.                          |
 
 Permission reports may lack a tool-call ID, so an individual parallel tool result never clears a permission wait. The batch boundary does. Subagent events, unrelated sessions, previous prompt IDs, duplicate prompts, and stale reports cannot overwrite the main run. `/clear` can bind its new session in the same process. A fresh tool start after Stop can indicate another Stop hook continued the prompt and returns the row to Working.
+
+Claude `/btw` remains outside the main reducer. In Claude Code 2.1.336 it emits
+`SubagentStop` without a corresponding `UserPromptSubmit` or `SubagentStart`.
+An overlapping side answer shares the main prompt ID; an idle side answer can
+have a different one. Main hooks retain their identity after the side answer.
+The [hook reference](https://code.claude.com/docs/en/hooks#subagentstop) also
+documents `SubagentStop` for internal features such as prompt suggestions, with
+an empty `agent_type` or the session's `--agent` name. Neither identifies `/btw`
+reliably. Keep these events out of main status, notifications and restoration;
+reporting side-question activity needs a distinguishable start/end lifecycle.
 
 Only allowlisted lifecycle metadata crosses the socket. Hooks return empty JSON and never approve, deny, answer, or continue a request. Missing prompt identity leaves the report unconfirmed. Working/Blocked expires to Unknown after five minutes without a supported report. Interruptions without a hook cannot be detected immediately. Startup/login/trust dialogs, MCP elicitation dialogs, brief-mode questions, background agents, and remote sessions are outside the initial scope.
 

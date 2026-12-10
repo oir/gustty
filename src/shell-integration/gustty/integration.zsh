@@ -1,4 +1,30 @@
-# App-owned diagnostics; sourced only by a Gustty terminal's integration.
+# App-owned wrappers and diagnostics; sourced only by a Gustty terminal's integration.
+__gustty_install_agent_commands() {
+    builtin emulate -L zsh -o no_aliases
+    [[ -n $GUSTTY_TERMINAL_ID && -x $GUSTTY_CLI && $GUSTTY_DISABLE_CUSTOM_AGENT_INTEGRATION != 1 ]] || return 0
+    [[ -z $GUSTTY_AGENT_ID$CODEX_THREAD_ID$CLAUDECODE && ${#GUSTTY_AGENT_COMMANDS} -le 4160 ]] || return 0
+    builtin local gustty_command gustty_kind
+    for gustty_command in ${(s.:.)GUSTTY_AGENT_COMMANDS}; do
+        [[ $gustty_command == [a-z]* && $gustty_command != *[^a-z0-9._-]* && ${#gustty_command} -le 64 ]] || continue
+        case $gustty_command in codex|claude|gustty|ghostty) continue ;; esac
+        # Aliases can add options to the wrapper. Look through them so an
+        # underlying user function, builtin or keyword still takes precedence.
+        gustty_kind=$(builtin whence -wa -- "$gustty_command") || builtin true
+        case $gustty_kind in *': function'*|*': builtin'*|*': reserved'*) continue ;; esac
+        # The command name is validated above; the rest of the body is fixed.
+        functions[$gustty_command]='
+            if [[ -x $GUSTTY_CLI ]]; then
+                "$GUSTTY_CLI" +gustty agents auto-custom -- '"$gustty_command"' "$@"
+            else
+                builtin command '"$gustty_command"' "$@"
+            fi
+        '
+    done
+    return 0
+}
+__gustty_install_agent_commands
+builtin unfunction __gustty_install_agent_commands
+
 __gustty_report_integrations() {
     builtin emulate -L zsh -o no_aliases
     [[ -n $GUSTTY_TERMINAL_ID && -x $GUSTTY_CLI ]] || return 0

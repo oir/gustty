@@ -14,6 +14,8 @@ struct GusttyClaudeEvent: Codable, Sendable {
     var workingDirectory: String?
     let emittedAt: TimeInterval
 
+    // SubagentStop also fires for /btw and internal prompt suggestions. It has
+    // no reliable matching /btw start, so it cannot complete the main turn.
     static let names = ["SessionStart", "SessionEnd", "UserPromptSubmit", "PreToolUse", "PermissionRequest",
                         "PostToolUse", "PostToolUseFailure", "PostToolBatch", "Notification", "Stop", "StopFailure"]
 

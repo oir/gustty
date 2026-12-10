@@ -14,9 +14,12 @@ enum GusttyProviderCLI {
     }
 
     static func findExecutable(_ name: String, environment: [String: String]) throws -> String {
-        for directory in (environment["PATH"] ?? "").split(separator: ":") {
-            let path = URL(fileURLWithPath: String(directory)).appendingPathComponent(name).path
-            if FileManager.default.isExecutableFile(atPath: path) { return path }
+        let directories = environment["PATH"]?.split(separator: ":", omittingEmptySubsequences: false) ?? []
+        for directory in directories {
+            let path = URL(fileURLWithPath: directory.isEmpty ? "." : String(directory)).appendingPathComponent(name).path
+            var isDirectory = ObjCBool(false)
+            if FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), !isDirectory.boolValue,
+               FileManager.default.isExecutableFile(atPath: path) { return path }
         }
         throw GusttyControlSocket.SocketError(message: "\(name) was not found on PATH")
     }
