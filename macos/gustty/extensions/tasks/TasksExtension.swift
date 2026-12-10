@@ -71,7 +71,17 @@ final class TasksExtension: NSObject, GusttyUtilityExtensionV3 {
             switch input.action {
             case "get-context":
                 return try JSONEncoder().encode(Result(ok: true, paneID: view.context.paneID,
-                                                       initialWorkingDirectory: view.context.initialWorkingDirectory))
+                                                       initialWorkingDirectory: view.context.initialWorkingDirectory,
+                                                       isFocused: view.context.isFocused))
+            case "notify":
+                guard let title = input.title, let message = input.message else {
+                    throw TasksModel.Failure("Supply a title and message")
+                }
+                let accepted = view.context.notify?(title: title, message: message) ?? false
+                return try JSONEncoder().encode(Result(ok: true, accepted: accepted))
+            case "dismiss-notification":
+                view.context.dismissNotification?()
+                return try JSONEncoder().encode(Result(ok: true))
             case "get-draft": return try JSONEncoder().encode(Result(ok: true, draft: view.draft.draft))
             case "set-draft":
                 guard let draft = input.draft else { throw TasksModel.Failure("Supply a draft") }
@@ -84,7 +94,7 @@ final class TasksExtension: NSObject, GusttyUtilityExtensionV3 {
             case "set-complete":
                 guard let id = input.id, let complete = input.complete else { throw TasksModel.Failure("Supply id and complete") }
                 return try JSONEncoder().encode(Result(ok: true, task: model.setComplete(id, complete)))
-            default: throw TasksModel.Failure("Use action list, add, set-complete, get-draft, set-draft or get-context")
+            default: throw TasksModel.Failure("Use action list, add, set-complete, get-draft, set-draft, get-context, notify or dismiss-notification")
             }
         } catch {
             // The bundle owns command validation and domain errors.
@@ -95,6 +105,7 @@ final class TasksExtension: NSObject, GusttyUtilityExtensionV3 {
     private struct Command: Decodable {
         let action: String
         var title: String?
+        var message: String?
         var id: UUID?
         var complete: Bool?
         var draft: String?
@@ -108,6 +119,8 @@ final class TasksExtension: NSObject, GusttyUtilityExtensionV3 {
         var draft: String?
         var paneID: UUID?
         var initialWorkingDirectory: String?
+        var isFocused: Bool?
+        var accepted: Bool?
     }
 }
 

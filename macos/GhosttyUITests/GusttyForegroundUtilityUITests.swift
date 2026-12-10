@@ -136,6 +136,93 @@ final class GusttyForegroundUtilityUITests: GhosttyCustomConfigCase {
     }
 
     @MainActor
+    func testExtensionNotificationsPreserveFocusAndReturnToTheirView() throws {
+        let fixture = try foregroundFixture(extraConfiguration: "gustty-extension-notify = persistent")
+        let app = fixture.app, window = app.windows.firstMatch
+        let log = fixture.runtime.appendingPathComponent("notifications.json")
+        func cli(_ args: [String]) throws -> [String: Any] { try gusttyCLI(fixture.binary, fixture.socket, args) }
+        let terminal = try XCTUnwrap(terminalList(fixture).first)
+        let first = try XCTUnwrap(terminal["id"] as? String)
+        func invoke(_ command: [String: Any]) throws -> [String: Any] {
+            let data = try JSONSerialization.data(withJSONObject: command)
+            return try cli(["utility", "invoke", first, XCTUnwrap(String(data: data, encoding: .utf8))])
+        }
+        func events() -> [[String: String]] {
+            guard let data = try? Data(contentsOf: log),
+                  let values = try? JSONSerialization.jsonObject(with: data) as? [[String: String]] else { return [] }
+            return values
+        }
+        func notify(_ title: String) throws {
+            XCTAssertEqual(try invoke(["action": "notify", "title": title, "message": "All checks passed."])["accepted"] as? Bool, true)
+        }
+        try installExtension(fixture)
+        app.typeText("native_utility_fixture\n")
+        let draft = window.textFields["gustty-extension-tasks-draft"]
+        XCTAssertTrue(draft.waitForExistence(timeout: 10))
+        draft.click()
+        app.typeText("preserve")
+        XCTAssertEqual(try invoke(["action": "get-context"])["isFocused"] as? Bool, true)
+        try notify("Saved while focused")
+        let toast = window.buttons["gustty-extension-toast-\(first)"]
+        XCTAssertTrue(toast.waitForExistence(timeout: 5))
+        app.typeText("-draft")
+        XCTAssertEqual(draft.value as? String, "preserve-draft", "Notification must not steal the field editor")
+        XCTAssertEqual(try invoke(["action": "get-context"])["isFocused"] as? Bool, true)
+        XCTAssertTrue(events().isEmpty, "Default extension alerts are silent in-app toasts")
+        gusttyCapture(window, "extension-notifications-01-focused-view")
+
+        app.typeKey("t", modifierFlags: .command)
+        gusttyWaitForText("SHELL READY", in: window.textViews.firstMatch)
+        XCTAssertEqual(try invoke(["action": "get-context"])["isFocused"] as? Bool, false)
+        try notify("Ready in another tab")
+        XCTAssertTrue(toast.waitForExistence(timeout: 5))
+        toast.click()
+        XCTAssertTrue(draft.waitForExistence(timeout: 5))
+        waitUntil { (try? invoke(["action": "get-context"])["isFocused"] as? Bool) == true }
+        XCTAssertEqual(draft.value as? String, "preserve-draft")
+        XCTAssertEqual((try cli(["panes", "inspect", first])["pane"] as? [String: Any])?["kind"] as? String, "extension")
+        XCTAssertFalse(app.buttons["Discard Changes"].exists, "Notification clicks must not reveal the underlying shell")
+        waitUntil { !toast.exists }
+        try notify("Dismiss through context")
+        XCTAssertTrue(toast.waitForExistence(timeout: 5))
+        _ = try invoke(["action": "dismiss-notification"])
+        waitUntil { !toast.exists }
+
+        app.typeKey("n", modifierFlags: .command)
+        waitUntil { app.windows.count == 2 }
+        let other = app.windows.firstMatch
+        gusttyWaitForText("SHELL READY", in: other.textViews.firstMatch)
+        try notify("Ready in another window")
+        waitUntil { events().contains { $0["action"] == "deliver" } }
+        let delivered = try XCTUnwrap(events().first { $0["action"] == "deliver" })
+        XCTAssertEqual(delivered["title"], "Extension Tasks")
+        XCTAssertEqual(delivered["subtitle"], "Ready in another window")
+        XCTAssertEqual(delivered["body"], "All checks passed.")
+        XCTAssertEqual(try invoke(["action": "get-context"])["isFocused"] as? Bool, false)
+        XCTAssertFalse(other.buttons["gustty-extension-toast-\(first)"].exists)
+        app.typeText("printf 'STILL IN OTHER WINDOW\\n'\n")
+        gusttyWaitForText("STILL IN OTHER WINDOW", in: other.textViews.firstMatch)
+        gusttyCapture(other, "extension-notifications-02-background-view")
+
+        app.typeKey("h", modifierFlags: .command)
+        waitUntil { app.state == .runningBackground }
+        try notify("Ready while inactive")
+        waitUntil { events().filter { $0["action"] == "deliver" }.count == 2 }
+        XCTAssertEqual(app.state, .runningBackground)
+        XCTAssertEqual(try invoke(["action": "get-context"])["isFocused"] as? Bool, false)
+        app.activate()
+        _ = try cli(["panes", "focus", first])
+        XCTAssertTrue(app.windows.firstMatch.textFields["gustty-extension-tasks-draft"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.windows.firstMatch.buttons["gustty-extension-toast-\(first)"].exists, "Native notifications do not replay as toasts")
+        _ = try invoke(["action": "set-draft", "draft": ""])
+        app.windows.firstMatch.buttons["gustty-utility-back"].click()
+        gusttyWaitForText("NATIVE UTILITY RETURNED 0", in: app.windows.firstMatch.textViews.firstMatch)
+        let lastID = try XCTUnwrap(events().last { $0["action"] == "deliver" }?["id"])
+        waitUntil { events().contains { $0["action"] == "remove" && $0["id"] == lastID } }
+        gusttyCapture(app.windows.firstMatch, "extension-notifications-03-close-clears-notification")
+    }
+
+    @MainActor
     func testCompiledNativeExtensionSharesUIAndCLIStateAndKeepsShell() throws {
         let fixture = try foregroundFixture()
         let app = fixture.app, window = app.windows.firstMatch
@@ -603,7 +690,7 @@ final class GusttyForegroundUtilityUITests: GhosttyCustomConfigCase {
     }
 
     @MainActor
-    private func foregroundFixture(restoreState: Bool = false) throws -> GusttyUITestFixture {
+    private func foregroundFixture(restoreState: Bool = false, extraConfiguration: String = "") throws -> GusttyUITestFixture {
         let fixture = try gusttyFixture("foreground-utilities", restoreState: restoreState)
         let runtime = fixture.runtime
         try #"""
@@ -638,9 +725,11 @@ final class GusttyForegroundUtilityUITests: GhosttyCustomConfigCase {
         cursor-style-blink = false
         window-width = 110
         window-height = 30
+        \(extraConfiguration)
         """)
         fixture.app.launchEnvironment["ZDOTDIR"] = runtime.path
         fixture.app.launchEnvironment["GUSTTY_UTILITY_FIXTURE"] = runtime.path
+        fixture.app.launchEnvironment["GUSTTY_TEST_NOTIFICATION_LOG"] = runtime.appendingPathComponent("notifications.json").path
         fixture.app.launch()
         XCTAssertTrue(fixture.app.windows.firstMatch.waitForExistence(timeout: 15))
         gusttyWaitForText("SHELL READY", in: fixture.app.windows.firstMatch.textViews.firstMatch)

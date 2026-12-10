@@ -13,46 +13,60 @@ extension GusttyAgentNotificationSettings.Sound {
 }
 
 @MainActor
-protocol GusttyAgentNotificationClient: AnyObject {
+protocol GusttyNotificationClient: AnyObject {
     func authorize(options: UNAuthorizationOptions) async throws -> Bool
     func deliver(_ request: UNNotificationRequest) async throws
     func remove(_ identifiers: [String])
 }
 
-/// One native alert per enabled status transition. Tokens protect newer requests
+/// Shared native delivery for agents and extensions. Tokens protect newer requests
 /// from old authorization, delivery and dismissal callbacks.
 @MainActor
-final class GusttyAgentNotifications {
-    nonisolated static let category = "gustty.agent"
-    nonisolated static let showAction = "gustty.agent.show"
-    static var notificationCategory: UNNotificationCategory {
-        .init(identifier: category, actions: [.init(identifier: showAction, title: "Show Agent")],
-              intentIdentifiers: [], options: [.customDismissAction])
+final class GusttyNotifications {
+    enum Source: String {
+        case agent
+        case nativeExtension = "extension"
+
+        var category: String { "gustty.\(rawValue)" }
+        var showAction: String { "\(category).show" }
+        var notificationCategory: UNNotificationCategory {
+            .init(identifier: category,
+                  actions: [.init(identifier: showAction, title: self == .agent ? "Show Agent" : "Show Extension")],
+                  intentIdentifiers: [], options: [.customDismissAction])
+        }
     }
 
     struct Notice {
-        let agentID: UUID
+        let ownerID: UUID
         let request: UNNotificationRequest
         let soundOnly: Bool
     }
-    private let client: any GusttyAgentNotificationClient
+    private let source: Source
+    private let client: any GusttyNotificationClient
     private var notices: [UUID: Notice] = [:]
     private var tasks: [String: Task<Void, Never>] = [:]
     private var authorization: (id: UUID, options: UNAuthorizationOptions, task: Task<Bool, Never>)?
 
-    init(client: any GusttyAgentNotificationClient) { self.client = client }
+    init(client: any GusttyNotificationClient, source: Source = .agent) {
+        self.client = client
+        self.source = source
+    }
 
     deinit { for task in tasks.values { task.cancel() }; authorization?.task.cancel() }
 
-    static func system() -> GusttyAgentNotifications {
+    static func system(source: Source = .agent) -> GusttyNotifications {
+        .init(client: systemClient, source: source)
+    }
+
+    private static let systemClient: any GusttyNotificationClient = {
         let bundle = Bundle.main.bundleIdentifier ?? ""
         // Isolated desktop tests record delivery without asking for OS permission
         // or adding fixture alerts to the person's Notification Center.
         if bundle.hasPrefix("local.gustty.i1tests.") || bundle.hasPrefix("local.gustty.restorationtests.") {
-            return .init(client: GusttyRecordedNotificationClient())
+            return GusttyRecordedNotificationClient()
         }
-        return .init(client: GusttySystemNotificationClient())
-    }
+        return GusttySystemNotificationClient()
+    }()
 
     static func isForegroundWindow(_ id: UUID) -> Bool {
         guard NSApp.isActive, let window = NSApp.keyWindow, window.isOnActiveSpace,
@@ -60,39 +74,38 @@ final class GusttyAgentNotifications {
         return controller.gusttyWindowID == id
     }
 
-    func show(agentID: UUID, presentation: GusttyAgentPresentation, status: GusttyAgentStatus,
+    func show(ownerID: UUID, title: String, subtitle: String, body: String,
               sound: GusttyAgentNotificationSettings.Sound, soundOnly: Bool = false,
               canDeliver: @escaping @MainActor () -> Bool) {
-        remove(agentID)
+        remove(ownerID)
         let content = UNMutableNotificationContent()
         if !soundOnly {
-            content.title = presentation.title
-            content.subtitle = presentation.project ?? ""
-            content.body = status == .done ? "Done" : (status == .error ? "Error" : "Needs input")
+            content.title = title
+            content.subtitle = subtitle
+            content.body = body
         }
         content.sound = sound.notificationSound
-        content.categoryIdentifier = Self.category
-        content.threadIdentifier = "gustty-agent-\(agentID)"
-        // A toast's audio request has no alert text. Never add a badge, prompt
-        // content or full working-directory path to either type of request.
-        let request = UNNotificationRequest(identifier: "gustty-agent-\(UUID())", content: content, trigger: nil)
-        notices[agentID] = .init(agentID: agentID, request: request, soundOnly: soundOnly)
+        content.categoryIdentifier = source.category
+        content.threadIdentifier = "\(source.category)-\(ownerID)"
+        // A toast's audio request has no alert text or badge.
+        let request = UNNotificationRequest(identifier: "\(source.category)-\(UUID())", content: content, trigger: nil)
+        notices[ownerID] = .init(ownerID: ownerID, request: request, soundOnly: soundOnly)
         let permission = authorizationTask(options: sound == .off ? [.alert] : [.alert, .sound]), client = client
         tasks[request.identifier] = Task { @MainActor [weak self] in
             defer { self?.tasks.removeValue(forKey: request.identifier) }
             let allowed = await permission.value
-            guard let self, self.agentID(for: request.identifier) == agentID else { return }
-            guard allowed, !Task.isCancelled, canDeliver() else { self.remove(agentID); return }
+            guard let self, self.ownerID(for: request.identifier) == ownerID else { return }
+            guard allowed, !Task.isCancelled, canDeliver() else { self.remove(ownerID); return }
             do {
                 // Reloading can mute a pending request while permission is open.
-                guard let current = self.notices[agentID] else { return }
+                guard let current = self.notices[ownerID] else { return }
                 try await client.deliver(current.request)
             } catch {
-                if self.agentID(for: request.identifier) == agentID { self.remove(agentID) }
-                AppDelegate.logger.warning("Could not deliver agent notification: \(error, privacy: .public)")
+                if self.ownerID(for: request.identifier) == ownerID { self.remove(ownerID) }
+                AppDelegate.logger.warning("Could not deliver Gustty notification: \(error, privacy: .public)")
             }
             // add() can complete after focus/resolution cancelled this run.
-            if self.agentID(for: request.identifier) != agentID || !canDeliver() {
+            if self.ownerID(for: request.identifier) != ownerID || !canDeliver() {
                 client.remove([request.identifier])
             }
         }
@@ -110,7 +123,7 @@ final class GusttyAgentNotifications {
             if let previous { _ = await previous.value }
             guard !Task.isCancelled else { return false }
             do { return try await client.authorize(options: options) } catch {
-                AppDelegate.logger.warning("Could not authorize agent notifications: \(error, privacy: .public)")
+                AppDelegate.logger.warning("Could not authorize Gustty notifications: \(error, privacy: .public)")
                 return false
             }
         }
@@ -118,8 +131,8 @@ final class GusttyAgentNotifications {
         return task
     }
 
-    func agentID(for identifier: String) -> UUID? {
-        notice(for: identifier)?.agentID
+    func ownerID(for identifier: String) -> UUID? {
+        notice(for: identifier)?.ownerID
     }
 
     func notice(for identifier: String) -> Notice? {
@@ -139,7 +152,7 @@ final class GusttyAgentNotifications {
                   let content = notice.request.content.mutableCopy() as? UNMutableNotificationContent else { continue }
             content.sound = nil
             let request = UNNotificationRequest(identifier: notice.request.identifier, content: content, trigger: nil)
-            notices[id] = .init(agentID: id, request: request, soundOnly: false)
+            notices[id] = .init(ownerID: id, request: request, soundOnly: false)
         }
     }
 
@@ -151,7 +164,7 @@ final class GusttyAgentNotifications {
 }
 
 @MainActor
-private final class GusttySystemNotificationClient: GusttyAgentNotificationClient {
+private final class GusttySystemNotificationClient: GusttyNotificationClient {
     private let center = UNUserNotificationCenter.current()
     func authorize(options: UNAuthorizationOptions) async throws -> Bool { try await center.requestAuthorization(options: options) }
     func deliver(_ request: UNNotificationRequest) async throws { try await center.add(request) }
@@ -163,7 +176,7 @@ private final class GusttySystemNotificationClient: GusttyAgentNotificationClien
 
 /// Only constructed for the runner's isolated app identities.
 @MainActor
-private final class GusttyRecordedNotificationClient: GusttyAgentNotificationClient {
+private final class GusttyRecordedNotificationClient: GusttyNotificationClient {
     private var events: [[String: String]] = []
     func authorize(options: UNAuthorizationOptions) async throws -> Bool { true }
     func deliver(_ request: UNNotificationRequest) async throws {
@@ -172,7 +185,7 @@ private final class GusttyRecordedNotificationClient: GusttyAgentNotificationCli
                 "sound": GusttyAgentNotificationSettings.Sound.allCases.first {
                     $0.notificationSound == request.content.sound
                 }?.rawValue ?? "unknown",
-                "kind": request.content.body.isEmpty ? "sound-only" : "notification"])
+                "kind": request.content.title.isEmpty ? "sound-only" : "notification"])
     }
     func remove(_ identifiers: [String]) { for id in identifiers { record(["action": "remove", "id": id]) } }
     private func record(_ event: [String: String]) {

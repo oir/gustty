@@ -77,6 +77,8 @@ enum GusttyConfigLoader {
             # gustty-agent-notify-done = temporary
             # gustty-agent-sound-needs-input = default
             # gustty-agent-sound-done = tink
+            # gustty-extension-notify = temporary
+            # gustty-extension-sound = off
             # gustty-codex-version-check = true
             # gustty-claude-version-check = true
             # gustty-agent-command = my-harness

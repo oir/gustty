@@ -30,6 +30,19 @@ NS_SWIFT_UI_ACTOR
 - (void)focusContent;
 - (void)contentFocusChanged:(BOOL)focused;
 @optional
+// Live keyboard focus in the active app's key window, including text editors.
+// False before mounting or after closing this view. Optional on older hosts.
+@property(nonatomic, readonly) BOOL isFocused;
+// Plain text: a nonblank title up to 120 characters and a message up to 1000.
+// No Unicode Cc controls except LF/CR line endings and tabs in the message.
+// Emoji joiners and text formatting marks are allowed. Available after
+// makeView returns and the view is mounted. Notifications are allowed while
+// focused; check isFocused if your extension prefers to stay quiet then.
+// Replaces this view's previous notification. YES means accepted, not guaranteed
+// delivery: host preferences and macOS notification permission still apply.
+// Clicking returns to this exact view; closing it clears the notification.
+- (BOOL)notifyWithTitle:(NSString *)title message:(NSString *)message NS_SWIFT_NAME(notify(title:message:));
+- (void)dismissNotification;
 // Call after per-view restoration state changes.
 - (void)restorationStateDidChange;
 // Request dismissal and reveal/focus the terminal, preserving the shell. The

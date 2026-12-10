@@ -7,7 +7,7 @@ import UserNotifications
 
 @MainActor
 struct GusttyAgentNotificationTests {
-    private final class Client: GusttyAgentNotificationClient {
+    private final class Client: GusttyNotificationClient {
         var allowed = true
         var authorizations = 0
         var authorizationOptions: [UNAuthorizationOptions] = []
@@ -47,7 +47,7 @@ struct GusttyAgentNotificationTests {
 
     @MainActor private final class Fixture {
         let registry = GusttyTerminalRegistry(), terminal = Terminal(), client = Client()
-        let notifications: GusttyAgentNotifications
+        let notifications: GusttyNotifications
         var foreground = false
         var clock: TimeInterval = 100
         lazy var store = GusttyAgentStore(terminals: registry, now: { [weak self] in self?.clock ?? 100 }, notifications: notifications,
@@ -259,7 +259,7 @@ struct GusttyAgentNotificationTests {
         #expect(request.content.title == "Review changes")
         #expect(request.content.subtitle == "project" && request.content.body == "Needs input")
         #expect(request.content.sound == nil && request.content.badge == nil && request.trigger == nil)
-        #expect(request.content.categoryIdentifier == GusttyAgentNotifications.category)
+        #expect(request.content.categoryIdentifier == GusttyNotifications.Source.agent.category)
         #expect(f.store.nativePresentationOptions(for: request.identifier) == [.banner, .list])
         f.foreground = true
         f.store.refreshAttention()
@@ -269,7 +269,7 @@ struct GusttyAgentNotificationTests {
         f.foreground = false
         await f.store.respondToNativeNotification(request.identifier, action: UNNotificationDismissActionIdentifier)
         await f.report(agent, .blocked)
-        #expect(f.notifications.agentID(for: request.identifier) == nil)
+        #expect(f.notifications.ownerID(for: request.identifier) == nil)
         #expect(f.store.agents.first?.status == .blocked && f.client.requests.count == 1)
     }
 
@@ -287,9 +287,9 @@ struct GusttyAgentNotificationTests {
         try await f.settle()
         let second = try #require(f.client.requests.last)
         #expect(first.identifier != second.identifier)
-        await f.store.respondToNativeNotification(first.identifier, action: GusttyAgentNotifications.showAction)
-        #expect(f.terminal.focusCount == 1 && f.notifications.agentID(for: second.identifier) == agent)
-        await f.store.respondToNativeNotification(second.identifier, action: GusttyAgentNotifications.showAction)
+        await f.store.respondToNativeNotification(first.identifier, action: GusttyNotifications.Source.agent.showAction)
+        #expect(f.terminal.focusCount == 1 && f.notifications.ownerID(for: second.identifier) == agent)
+        await f.store.respondToNativeNotification(second.identifier, action: GusttyNotifications.Source.agent.showAction)
         #expect(f.terminal.focusCount == 2)
     }
 
@@ -307,7 +307,7 @@ struct GusttyAgentNotificationTests {
             }
             try await f.settle()
             #expect(f.client.removed.contains(request.identifier))
-            #expect(f.notifications.agentID(for: request.identifier) == nil)
+            #expect(f.notifications.ownerID(for: request.identifier) == nil)
         }
     }
 
@@ -340,7 +340,7 @@ struct GusttyAgentNotificationTests {
         f.client.permission = nil
         try await f.settle()
         #expect(f.client.requests.count == 1)
-        #expect(f.notifications.agentID(for: try #require(f.client.requests.first).identifier) == second)
+        #expect(f.notifications.ownerID(for: try #require(f.client.requests.first).identifier) == second)
     }
 
     @Test func focusWhileWaitingForPermissionSuppressesDeliveryAndLateAddsAreRemovedAgain() async throws {
@@ -515,7 +515,7 @@ struct GusttyAgentNotificationTests {
             await f.report(agent, .done)
             #expect(f.client.requests.count == 1 && !f.client.removed.contains(request.identifier))
             #expect(f.store.toasts.isEmpty && f.store.agents.first?.hasUnseenCompletion == true)
-            await f.store.respondToNativeNotification(request.identifier, action: GusttyAgentNotifications.showAction)
+            await f.store.respondToNativeNotification(request.identifier, action: GusttyNotifications.Source.agent.showAction)
             #expect(f.terminal.focusCount == 1 && f.client.removed.contains(request.identifier))
             #expect(f.store.agents.first?.hasUnseenCompletion == false)
             f.terminal.focused = false

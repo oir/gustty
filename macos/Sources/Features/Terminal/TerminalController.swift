@@ -1177,7 +1177,7 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
             }
             .overlay(alignment: .bottomTrailing) {
                 if GusttyWindowController.showsSidebar {
-                    GusttyAgentToastsView(store: .shared, tabID: gusttyTabID)
+                    GusttyToastsView(store: .shared, tabID: gusttyTabID)
                 }
             }
         }

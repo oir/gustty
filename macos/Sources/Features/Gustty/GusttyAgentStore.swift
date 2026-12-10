@@ -9,14 +9,14 @@ import UserNotifications
 @MainActor
 final class GusttyAgentStore: ObservableObject {
     static let shared = GusttyAgentStore(terminals: .shared, notifications: .system(),
-                                         isForegroundWindow: GusttyAgentNotifications.isForegroundWindow)
+                                         isForegroundWindow: GusttyNotifications.isForegroundWindow)
 
     @Published private(set) var agents: [GusttyAgentInfo] = [] {
         didSet { recordGroupArrivals(from: oldValue) }
     }
     @Published private(set) var toasts: [Toast] = []
     private let terminals: GusttyTerminalRegistry
-    private let notifications: GusttyAgentNotifications?
+    private let notifications: GusttyNotifications?
     private let isForegroundWindow: (UUID) -> Bool
     private var notificationSettings = GusttyAgentNotificationSettings()
     private var lifecycle: AnyCancellable?
@@ -85,7 +85,7 @@ final class GusttyAgentStore: ObservableObject {
     }
 
     init(terminals: GusttyTerminalRegistry, now: @escaping () -> TimeInterval = { Date().timeIntervalSince1970 },
-         notifications: GusttyAgentNotifications? = nil, isForegroundWindow: @escaping (UUID) -> Bool = { _ in true }) {
+         notifications: GusttyNotifications? = nil, isForegroundWindow: @escaping (UUID) -> Bool = { _ in true }) {
         self.terminals = terminals
         self.now = now
         self.notifications = notifications
@@ -193,13 +193,15 @@ final class GusttyAgentStore: ObservableObject {
                 toasts.append(Toast(agentID: agent.id, status: status, expiresAt: now() + 8))
                 scheduleToastExpiry()
                 if sound != .off {
-                    notifications?.show(agentID: agent.id, presentation: presentation(for: agent), status: status,
+                    notifications?.show(ownerID: agent.id, title: "", subtitle: "", body: "",
                                         sound: sound, soundOnly: true) { [weak self] in
                         self?.shouldPlayToastSound(agent.id) == true
                     }
                 }
             } else {
-                notifications?.show(agentID: agent.id, presentation: presentation(for: agent), status: status,
+                let presentation = presentation(for: agent)
+                notifications?.show(ownerID: agent.id, title: presentation.title, subtitle: presentation.project ?? "",
+                                    body: status == .done ? "Done" : (status == .error ? "Error" : "Needs input"),
                                     sound: sound) { [weak self] in
                     self?.shouldNotifyNatively(agent.id) == true
                 }
@@ -312,15 +314,15 @@ final class GusttyAgentStore: ObservableObject {
 
     func nativePresentationOptions(for identifier: String) -> UNNotificationPresentationOptions {
         guard let notice = notifications?.notice(for: identifier) else { return [] }
-        if notice.soundOnly { return shouldPlayToastSound(notice.agentID) ? [.sound] : [] }
-        guard shouldNotifyNatively(notice.agentID) else { return [] }
+        if notice.soundOnly { return shouldPlayToastSound(notice.ownerID) ? [.sound] : [] }
+        guard shouldNotifyNatively(notice.ownerID) else { return [] }
         return notice.request.content.sound == nil ? [.banner, .list] : [.banner, .list, .sound]
     }
 
     func respondToNativeNotification(_ identifier: String, action: String) async {
-        guard let id = notifications?.agentID(for: identifier) else { return }
+        guard let id = notifications?.ownerID(for: identifier) else { return }
         switch action {
-        case UNNotificationDefaultActionIdentifier, GusttyAgentNotifications.showAction:
+        case UNNotificationDefaultActionIdentifier, GusttyNotifications.Source.agent.showAction:
             _ = await focus(id)
         case UNNotificationDismissActionIdentifier:
             notifications?.remove(id)

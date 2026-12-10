@@ -4,6 +4,33 @@ import Testing
 @testable import Ghostty
 
 struct GusttyConfigLoaderTests {
+    @MainActor @Test func extensionNotificationSettingsFollowIncludesResetsAndReloads() throws {
+        let files = try Files()
+        let base = try files.write("ghostty", "gustty-extension-notify = persistent\n")
+        try files.write("gustty", "gustty-extension-sound = default\nconfig-file = alerts\n")
+        try files.write("alerts", "gustty-extension-notify = off\ngustty-extension-sound = tink\n")
+        let raw = try #require(ghostty_config_new())
+        try GusttyConfigLoader.load(into: raw, overrides: files.overlay,
+                                    loadInherited: { ghostty_config_load_file($0, base.path) }, loadArguments: { _ in })
+        let config = Ghostty.Config(config: raw, finalize: true)
+        #expect(config.errors.isEmpty)
+        #expect(config.gustty.extensionNotifications == .init(policy: .off, sound: .tink))
+        #expect(config.gustty.notifications == .init(), "Extension preferences do not change agent notifications")
+        let clone = Ghostty.Config(clone: raw, gustty: config.gustty)
+        #expect(clone.gustty.extensionNotifications == config.gustty.extensionNotifications)
+
+        let editable = try TemporaryConfig("""
+        gustty-extension-notify = persistent
+        gustty-extension-sound = default
+        gustty-extension-notify = invalid
+        gustty-extension-sound = invalid
+        """)
+        #expect(editable.errors.count == 2)
+        #expect(editable.gustty.extensionNotifications == .init(policy: .persistent, sound: .default))
+        try editable.reload("gustty-extension-notify = off\ngustty-extension-notify =\ngustty-extension-sound =\n")
+        #expect(editable.errors.isEmpty && editable.gustty.extensionNotifications == .init())
+    }
+
     @MainActor @Test func agentCommandsFollowLayersIncludesResetAndReload() throws {
         let files = try Files()
         let base = try files.write("ghostty", "gustty-agent-command = inherited-agent\n")

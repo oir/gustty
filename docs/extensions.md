@@ -238,8 +238,66 @@ The sample exposes these fields through its per-view `get-context` command:
 "$GUSTTY_CLI" +gustty utility invoke PANE_UUID '{"action":"get-context"}'
 ```
 
-The response includes `ok` and `paneID`, plus `initialWorkingDirectory` if known.
+The response includes `ok`, `paneID` and the live `isFocused` value, plus
+`initialWorkingDirectory` if known.
 The command omits an unknown directory; the SDK's optional property returns `nil`.
+
+## Notifications and focus
+
+An extension can send a notification through its view's context, on the main actor:
+
+```swift
+let accepted = context.notify?(title: "Export complete", message: "Saved 12 items.") ?? false
+```
+
+Gustty shows a toast when the view belongs to the active window, including another
+tab in that window. Other windows and an inactive Gustty use macOS notifications.
+Both show the extension's name. Sending a notification doesn't move focus;
+clicking it returns to the originating extension view and preserves its draft.
+
+Notifications are allowed while the extension is focused. To stay quiet then,
+read the live `context.isFocused` property when the event occurs:
+
+```swift
+if context.isFocused != true {
+    _ = context.notify?(title: "Export complete", message: "Saved 12 items.")
+}
+```
+
+`isFocused` checks keyboard focus in the active app's key window, including text
+fields and their editors. It is false for background tabs, other windows, an
+inactive Gustty, and closed or unmounted views. These context additions are
+optional in SDK V3: older hosts return `nil` for `isFocused` and don't implement
+the notification methods.
+
+Each view has one outstanding notification; sending another replaces it. Call
+`context.dismissNotification?()` when the event is resolved. Closing the view
+also clears it. Visiting a view alone doesn't dismiss its notification, so a
+confirmation can remain visible while you work. Notifications are not restored
+after relaunch.
+
+Call `notify` after `makeView` returns and the view has been mounted. Supply plain
+text: a nonblank title of at most 120 characters and a message of at most 1000.
+Unicode control characters (category `Cc`) are rejected, except line endings
+(`LF`, `CR` or `CRLF`) and tabs in the message. Emoji joiners and text formatting
+marks are allowed.
+The return value is `false` for invalid input, a closed or unmounted view, or
+disabled notifications. `true` means accepted; macOS permission and Focus settings
+still determine whether a native alert or sound is delivered.
+
+Extension toasts default to eight seconds with no sound. Users can configure
+[`gustty-extension-notify`](configuration-reference.md#gustty-extension-notify)
+and [`gustty-extension-sound`](configuration-reference.md#gustty-extension-sound)
+independently of agent alerts.
+
+The sample extension provides commands to try the API:
+
+```sh
+"$GUSTTY_CLI" +gustty utility invoke PANE_UUID '{"action":"notify","title":"Export complete","message":"Saved 12 items."}'
+"$GUSTTY_CLI" +gustty utility invoke PANE_UUID '{"action":"dismiss-notification"}'
+```
+
+Its `notify` response includes `accepted`; `get-context` reports the current focus.
 
 ## Theme colors
 

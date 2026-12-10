@@ -4,6 +4,7 @@ import Foundation
 struct GusttyConfig {
     private(set) var appearance = GusttyAppearance()
     private(set) var notifications = GusttyAgentNotificationSettings()
+    private(set) var extensionNotifications = GusttyExtensionNotificationSettings()
     private(set) var keybindings = GusttyKeybindings()
     private(set) var versionChecks = GusttyProviderVersionChecks()
     private(set) var agentCommands = GusttyAgentCommands()
@@ -25,7 +26,7 @@ struct GusttyConfig {
     init(diagnostics: [String], readFile: (String) throws -> String = {
         try String(contentsOfFile: $0, encoding: .utf8)
     }) {
-        let pattern = #"^(/.*):([0-9]+):(gustty-agent-icon|gustty-agent-label|gustty-agent-sort|gustty-agent-status-display|gustty-agent-density|gustty-agent-show-folder|gustty-sidebar-width|gustty-app-icon|gustty-agent-notify-needs-input|gustty-agent-notify-done|gustty-agent-sound-needs-input|gustty-agent-sound-done|gustty-extension|gustty-keybind|gustty-codex-version-check|gustty-claude-version-check|gustty-agent-command): unknown field$"#
+        let pattern = #"^(/.*):([0-9]+):(gustty-agent-icon|gustty-agent-label|gustty-agent-sort|gustty-agent-status-display|gustty-agent-density|gustty-agent-show-folder|gustty-sidebar-width|gustty-app-icon|gustty-agent-notify-needs-input|gustty-agent-notify-done|gustty-agent-sound-needs-input|gustty-agent-sound-done|gustty-extension-notify|gustty-extension-sound|gustty-extension|gustty-keybind|gustty-codex-version-check|gustty-claude-version-check|gustty-agent-command): unknown field$"#
         guard let expression = try? NSRegularExpression(pattern: pattern) else { return }
         var files: [String: [String]] = [:]
         for diagnostic in diagnostics {
@@ -54,6 +55,8 @@ struct GusttyConfig {
                     error = keybindings.apply(value: entry.value)
                 } else if key == "gustty-agent-command" {
                     error = agentCommands.apply(value: entry.value)
+                } else if key == "gustty-extension-notify" || key == "gustty-extension-sound" {
+                    error = extensionNotifications.apply(key: key, value: entry.value)
                 } else if key == "gustty-extension" {
                     error = "this option was removed; use Gustty > Install Extension… and remove this line"
                 } else if key.hasPrefix("gustty-agent-notify-") || key.hasPrefix("gustty-agent-sound-") {

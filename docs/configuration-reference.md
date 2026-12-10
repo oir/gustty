@@ -237,6 +237,47 @@ gustty-agent-sound-done = off
 The Done notification policy must be `temporary` or `persistent` for sound to
 play. Changing a sound preference doesn't change that policy.
 
+## `gustty-extension-notify`
+
+**Default:** `temporary` · **Values:** `temporary`, `persistent`, `off`
+
+Controls notifications sent by [native extensions](extensions.md#notifications-and-focus).
+In the active window, Gustty shows an in-app toast:
+
+| Value        | Behavior                                                          |
+| ------------ | ----------------------------------------------------------------- |
+| `temporary`  | Shows the toast for eight seconds.                                |
+| `persistent` | Keeps it until dismissed, replaced, or the extension view closes. |
+| `off`        | Suppresses extension notifications and their sounds.              |
+
+```ini
+gustty-extension-notify = persistent
+```
+
+Clicking a notification focuses its extension and dismisses the notification.
+Extensions can also dismiss their own notifications. A focused extension may
+still send a notification; its author can check focus before sending one.
+
+Other windows and an inactive Gustty use macOS notifications, whose timing and
+style are controlled by macOS. Reloading configuration doesn't replay old
+notifications. Switching to `temporary` uses each toast's original deadline.
+This setting doesn't affect agent alerts.
+
+## `gustty-extension-sound`
+
+**Default:** `off` · **Values:** `default`, `tink`, `off`
+
+Chooses the sound for extension notifications. `default` uses the macOS
+notification sound, `tink` uses the system's Tink sound, and `off` stays silent.
+
+```ini
+gustty-extension-sound = tink
+```
+
+Sound requires notification permission and **Play sound for notifications** in
+macOS settings. It is suppressed when `gustty-extension-notify = off`. Changing
+the preference doesn't add sound to notifications already sent.
+
 ## `gustty-codex-version-check`
 
 **Default:** `true` · **Values:** `true`, `false`

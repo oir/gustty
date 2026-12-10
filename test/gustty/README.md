@@ -145,11 +145,14 @@ CLI subprocesses inherit its sandbox, so the ordinary `/tmp/gustty-UID/` endpoin
 is not used. Executable provider substitutes are staged by the shell runner;
 the UI process writes only fixture data.
 
-Native agent notifications use a recording client in these isolated control and
-restoration identities. The notification story retains its delivery/removal log
-and app-window captures without asking for OS permission or adding fake alerts
-to Notification Center. Unit tests exercise authorization, cancellation, late
-delivery and click routing through the same coordinator. These checks do not
+Native agent and extension notifications use a recording client in these isolated
+control and restoration identities. The notification scenarios retain their
+delivery/removal logs and app-window captures without asking for OS permission or
+adding fake alerts to Notification Center. The extension scenario also checks
+live keyboard focus, preserves a text-field draft during notification delivery,
+returns to its originating view on click, and clears notifications when that
+view closes. Unit tests exercise authorization, cancellation, late delivery and
+click routing through the shared transport. These checks do not
 establish that the installed app has notification permission or that a person's
 Focus settings allow banners. After installing, allow Gustty notifications and
 check a fresh Needs input request from another window/desktop; clicking should
@@ -185,18 +188,19 @@ fake build/export tools, including all visual selection modes.
 Detailed assertions and fixture sequences live in the tests, rather than a
 second checklist here. Start with these sources for a focused change:
 
-| Area                                                            | Sources                                                                                                                                                                                                                                                                                |
-| --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Command coverage and typed routing                              | [control tests](../../macos/Tests/GusttyControlCommandTests.swift), [router tests](../../macos/Tests/GusttyControlRouterTests.swift), [control plan](../../macos/GhosttyControl.xctestplan)                                                                                          |
-| Layout inspection, edits and native closure                     | [control UI](../../macos/GhosttyUITests/GusttyControlUITests.swift), [editing UI](../../macos/GhosttyUITests/GusttyPaneEditingUITests.swift), [closure UI](../../macos/GhosttyUITests/GusttyCloseUITests.swift)                                                                     |
-| Keyboard focus and newer user selections                        | [focus state](../../macos/Tests/GusttyFocusSelectionTests.swift), [native responders](../../macos/Tests/Ghostty/SurfaceViewAppKitTests.swift), [split focus](../../macos/Tests/GusttySplitFocusTests.swift)                                                                          |
-| Agent rows, attention, native tab moves and background creation | [agent UI](../../macos/GhosttyUITests/GusttyAgentsUITests.swift), [window UI](../../macos/GhosttyUITests/GusttyWindowsUITests.swift), [window/tab command tests](../../macos/Tests/GusttyWindowCommandsTests.swift)                                                                 |
-| Provider hooks, appearance and grouping                         | [Codex UI](../../macos/GhosttyUITests/GusttyCodexUITests.swift), [Claude UI](../../macos/GhosttyUITests/GusttyClaudeUITests.swift), [provider fixtures](fixtures)                                                                                                                    |
-| Exact sessions, unused launches and untouched resume selection  | [restoration UI](../../macos/GhosttyUITests/GusttyAgentRestorationUITests.swift), [resume fixture](fixtures/agent-resume.py)                                                                                                                                                          |
-| Foreground utility commands and original shell lifetime         | [foreground units](../../macos/Tests/GusttyForegroundUtilityTests.swift), [foreground UI](../../macos/GhosttyUITests/GusttyForegroundUtilityUITests.swift), [subprocess/PTY tests](test-provider-cli.py)                                                                             |
-| Native agent notifications and in-app routing                   | [notification units](../../macos/Tests/GusttyAgentNotificationTests.swift), [notification UI](../../macos/GhosttyUITests/GusttyNotificationsUITests.swift)                                                                                                                           |
-| Configuration precedence, theme replay and appearance           | [loader tests](../../macos/Tests/GusttyConfigLoaderTests.swift), [config wrappers](../../macos/Tests/Ghostty/ConfigTests.swift), [appearance tests](../../macos/Tests/GusttyAppearanceTests.swift)                                                                                   |
-| Process launch/exec/fallback and harmless hooks                 | [native helper tests](../../macos/Tests/GusttyProviderCLITests.swift), [subprocess/PTY tests](test-provider-cli.py), [shell tests](test-agent-shell.py)                                                                                                                               |
+| Area                                                            | Sources                                                                                                                                                                                                                                              |
+| --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Command coverage and typed routing                              | [control tests](../../macos/Tests/GusttyControlCommandTests.swift), [router tests](../../macos/Tests/GusttyControlRouterTests.swift), [control plan](../../macos/GhosttyControl.xctestplan)                                                          |
+| Layout inspection, edits and native closure                     | [control UI](../../macos/GhosttyUITests/GusttyControlUITests.swift), [editing UI](../../macos/GhosttyUITests/GusttyPaneEditingUITests.swift), [closure UI](../../macos/GhosttyUITests/GusttyCloseUITests.swift)                                      |
+| Keyboard focus and newer user selections                        | [focus state](../../macos/Tests/GusttyFocusSelectionTests.swift), [native responders](../../macos/Tests/Ghostty/SurfaceViewAppKitTests.swift), [split focus](../../macos/Tests/GusttySplitFocusTests.swift)                                          |
+| Agent rows, attention, native tab moves and background creation | [agent UI](../../macos/GhosttyUITests/GusttyAgentsUITests.swift), [window UI](../../macos/GhosttyUITests/GusttyWindowsUITests.swift), [window/tab command tests](../../macos/Tests/GusttyWindowCommandsTests.swift)                                  |
+| Provider hooks, appearance and grouping                         | [Codex UI](../../macos/GhosttyUITests/GusttyCodexUITests.swift), [Claude UI](../../macos/GhosttyUITests/GusttyClaudeUITests.swift), [provider fixtures](fixtures)                                                                                    |
+| Exact sessions, unused launches and untouched resume selection  | [restoration UI](../../macos/GhosttyUITests/GusttyAgentRestorationUITests.swift), [resume fixture](fixtures/agent-resume.py)                                                                                                                         |
+| Foreground utility commands and original shell lifetime         | [foreground units](../../macos/Tests/GusttyForegroundUtilityTests.swift), [foreground UI](../../macos/GhosttyUITests/GusttyForegroundUtilityUITests.swift), [subprocess/PTY tests](test-provider-cli.py)                                             |
+| Native agent notifications and in-app routing                   | [notification units](../../macos/Tests/GusttyAgentNotificationTests.swift), [notification UI](../../macos/GhosttyUITests/GusttyNotificationsUITests.swift)                                                                                           |
+| Extension notifications, focus and view lifetime                | [extension notification units](../../macos/Tests/GusttyExtensionNotificationTests.swift), [lifecycle units](../../macos/Tests/GusttyExtensionLifecycleTests.swift), [foreground UI](../../macos/GhosttyUITests/GusttyForegroundUtilityUITests.swift) |
+| Configuration precedence, theme replay and appearance           | [loader tests](../../macos/Tests/GusttyConfigLoaderTests.swift), [config wrappers](../../macos/Tests/Ghostty/ConfigTests.swift), [appearance tests](../../macos/Tests/GusttyAppearanceTests.swift)                                                   |
+| Process launch/exec/fallback and harmless hooks                 | [native helper tests](../../macos/Tests/GusttyProviderCLITests.swift), [subprocess/PTY tests](test-provider-cli.py), [shell tests](test-agent-shell.py)                                                                                              |
 
 The remaining model and native-layout regressions run in the normal unit target.
 Read [provider implementation notes](../../macos/gustty/HACKING.md#provider-launchers-and-hooks)
