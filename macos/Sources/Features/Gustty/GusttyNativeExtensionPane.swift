@@ -8,6 +8,8 @@ final class GusttyNativeExtensionPane: GusttyUtilityPane {
     private(set) var isClosed = false
     var restorationStateDidChange: (() -> Void)?
     var backToTerminal: (() -> Void)?
+    var notify: ((String, String) -> Bool)?
+    var dismissNotification: (() -> Void)?
     override var title: String { module.title }
     override var symbol: String { module.symbol }
 
@@ -59,6 +61,9 @@ final class GusttyNativeExtensionPane: GusttyUtilityPane {
         guard !isClosed else { return }
         isClosed = true
         context.pane = nil
+        dismissNotification?()
+        notify = nil
+        dismissNotification = nil
         backToTerminal = nil
         restorationStateDidChange = nil
         if let content { module.instance.viewWillClose?(content) }
@@ -82,5 +87,8 @@ final class GusttyNativeExtensionPane: GusttyUtilityPane {
         func contentFocusChanged(_ focused: Bool) { pane?.contentFocusChanged(focused) }
         func restorationStateDidChange() { pane?.restorationStateDidChange?() }
         func backToTerminal() { pane?.backToTerminal?() }
+        var isFocused: Bool { pane?.isFocused ?? false }
+        func notify(title: String, message: String) -> Bool { pane?.notify?(title, message) ?? false }
+        func dismissNotification() { pane?.dismissNotification?() }
     }
 }

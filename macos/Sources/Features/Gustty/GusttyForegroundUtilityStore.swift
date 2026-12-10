@@ -64,7 +64,7 @@ final class GusttyForegroundUtilitySession: ObservableObject {
 /// surface, split membership and restoration. Unsaved views survive client exit.
 @MainActor
 final class GusttyForegroundUtilityStore {
-    static let shared = GusttyForegroundUtilityStore(terminals: .shared, panes: .shared, resolve: { id in
+    static let shared = GusttyForegroundUtilityStore(terminals: .shared, panes: .shared, notifications: .shared, resolve: { id in
         TerminalController.all
             .compactMap { $0.surfaceTree.first { $0.id == id } }.first
     })
@@ -85,6 +85,7 @@ final class GusttyForegroundUtilityStore {
 
     private let terminals: GusttyTerminalRegistry
     private let panes: GusttyPaneRegistry
+    private let notifications: GusttyExtensionNotifications?
     private let extensions: () throws -> [String]
     private let loadExtension: (String, String?) throws -> GusttyNativeExtension
     private let inspectExtension: (String, Bool) throws -> GusttyExtensionInspection
@@ -95,12 +96,14 @@ final class GusttyForegroundUtilityStore {
     private var reconciliation: Task<Void, Never>?
 
     init(terminals: GusttyTerminalRegistry, panes: GusttyPaneRegistry,
+         notifications: GusttyExtensionNotifications? = nil,
          extensions: @escaping () throws -> [String] = { try GusttyExtensionInstallation.shared.installedNames() },
          loadExtension: ((String, String?) throws -> GusttyNativeExtension)? = nil,
          inspectExtension: ((String, Bool) throws -> GusttyExtensionInspection)? = nil,
          resolve: @escaping (UUID) -> (any GusttyForegroundUtilityHost)?) {
         self.terminals = terminals
         self.panes = panes
+        self.notifications = notifications
         self.extensions = extensions
         self.loadExtension = loadExtension ?? { try GusttyNativeExtensionLoader.shared.load($0, expectedIdentifier: $1) }
         self.inspectExtension = inspectExtension ?? { try GusttyNativeExtensionLoader.shared.inspect($0, load: $1) }
@@ -194,6 +197,20 @@ final class GusttyForegroundUtilityStore {
         run.monitor?.setEventHandler { [weak self] in self?.clientDidExit(terminal: terminal, token: token) }
         run.monitor?.resume()
         session.pane.backToTerminal = backToTerminal
+        session.pane.notify = { [weak self, weak session] title, message in
+            guard let self, let session, self.runs[terminal]?.session === session else { return false }
+            let source = GusttyExtensionNotifications.Source(id: token, terminalID: terminal, title: session.pane.title,
+                isCurrent: { [weak session] in
+                    guard let session else { return false }
+                    return !session.pane.isClosed && session.host?.gusttyForegroundUtility === session
+                }, focus: { [weak session] in
+                    guard let session, !session.pane.isClosed,
+                          session.host?.gusttyForegroundUtility === session else { return false }
+                    return await session.host?.focusUtility(session) ?? false
+                })
+            return self.notifications?.show(source: source, title: title, message: message) ?? false
+        }
+        session.pane.dismissNotification = { [weak self] in self?.notifications?.remove(token) }
         session.pane.restorationStateDidChange = { [weak self, weak session] in
             guard let self, let session, self.runs[terminal]?.session === session else { return }
             self.terminals.invalidateRestoration(terminal)

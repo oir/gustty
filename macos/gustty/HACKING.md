@@ -269,7 +269,7 @@ filters disabled events without generating new ones, and switching back to
 temporary uses the original deadline. The view displays at most three toasts per
 native window while retaining older persistent events until acknowledged.
 
-[GusttyAgentNotifications](../Sources/Features/Gustty/GusttyAgentNotifications.swift)
+[GusttyNotifications](../Sources/Features/Gustty/GusttyNotifications.swift)
 owns native request tokens, coalesces concurrent permission requests and removes
 pending/delivered notifications on focus, resolution, dismissal or exit. It
 rechecks state after authorization and asynchronous delivery; a late callback
@@ -288,6 +288,20 @@ through. If either agent notification policy is off, OSC alerts remain suppresse
 for that run because they carry no event category and could bypass the opt-out.
 Fixture rows never suppress OSC alerts. Untracked terminals and Ghostty's
 command-finish notifications keep their existing behavior.
+
+[GusttyExtensionNotifications](../Sources/Features/Gustty/GusttyExtensionNotifications.swift)
+uses the same native delivery transport with a separate category and preferences.
+The optional V3 context methods send and dismiss one notification per mounted
+view. Notifications carry the transient utility session ID, and callbacks retain
+the session weakly. Closing or replacing a view invalidates its callbacks and
+clears pending/delivered requests. Clicks use `focusUtility`, preserving the view
+and unsaved changes; they never reveal the underlying terminal. Extension toasts
+share the overlay with agent toasts, with at most three visible from each source.
+Focus does not suppress or acknowledge extension notifications. The context's
+live `isFocused` query uses the existing key-window/first-responder check, including
+field editors, so extensions can decide whether a focused view needs an alert.
+The SDK and sample commands are documented in the
+[extension guide](../../docs/extensions.md#notifications-and-focus).
 
 The native client requests alert permission, adding sound permission only for
 events configured to use sound. Native alerts send session title, folder

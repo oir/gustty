@@ -357,7 +357,8 @@ class AppDelegate: NSObject,
                 intentIdentifiers: [],
                 options: [.customDismissAction]
             ),
-            GusttyAgentNotifications.notificationCategory,
+            GusttyNotifications.Source.agent.notificationCategory,
+            GusttyNotifications.Source.nativeExtension.notificationCategory,
         ])
         center.delegate = self
 
@@ -912,6 +913,7 @@ class AppDelegate: NSObject,
             self.syncMenuShortcuts(config)
             if GusttyWindowController.isEnabled {
                 GusttyAgentStore.shared.configureNotifications(config.gustty.notifications)
+                GusttyExtensionNotifications.shared.configure(config.gustty.extensionNotifications)
                 GusttyIntegrationStore.shared.versionChecks = config.gustty.versionChecks
             }
         }
@@ -1031,11 +1033,20 @@ class AppDelegate: NSObject,
         didReceive: UNNotificationResponse,
         withCompletionHandler: () -> Void
     ) {
-        if didReceive.notification.request.content.categoryIdentifier == GusttyAgentNotifications.category {
+        if didReceive.notification.request.content.categoryIdentifier == GusttyNotifications.Source.agent.category {
             let identifier = didReceive.notification.request.identifier
             let action = didReceive.actionIdentifier
             Task { @MainActor in
                 await GusttyAgentStore.shared.respondToNativeNotification(identifier, action: action)
+            }
+            withCompletionHandler()
+            return
+        }
+        if didReceive.notification.request.content.categoryIdentifier == GusttyNotifications.Source.nativeExtension.category {
+            let identifier = didReceive.notification.request.identifier
+            let action = didReceive.actionIdentifier
+            Task { @MainActor in
+                await GusttyExtensionNotifications.shared.respondToNativeNotification(identifier, action: action)
             }
             withCompletionHandler()
             return
@@ -1049,10 +1060,17 @@ class AppDelegate: NSObject,
         willPresent: UNNotification,
         withCompletionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        if willPresent.request.content.categoryIdentifier == GusttyAgentNotifications.category {
+        if willPresent.request.content.categoryIdentifier == GusttyNotifications.Source.agent.category {
             let identifier = willPresent.request.identifier
             Task { @MainActor in
                 withCompletionHandler(GusttyAgentStore.shared.nativePresentationOptions(for: identifier))
+            }
+            return
+        }
+        if willPresent.request.content.categoryIdentifier == GusttyNotifications.Source.nativeExtension.category {
+            let identifier = willPresent.request.identifier
+            Task { @MainActor in
+                withCompletionHandler(GusttyExtensionNotifications.shared.nativePresentationOptions(for: identifier))
             }
             return
         }

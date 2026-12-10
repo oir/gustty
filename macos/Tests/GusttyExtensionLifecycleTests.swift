@@ -4,6 +4,32 @@ import Testing
 
 @MainActor
 struct GusttyExtensionLifecycleTests {
+    @Test func notificationContextTargetsItsOwnViewAndStopsAtClose() async throws {
+        let fixture = try Fixture()
+        let pane = try fixture.open(0)
+        _ = try fixture.open(1, restored: true)
+        let first = fixture.instance.contexts[0], second = fixture.instance.contexts[1]
+        #expect(first.isFocused == false, "An unmounted test view has no keyboard focus")
+        #expect(first.notify?(title: "First", message: "Saved") == true)
+        #expect(second.notify?(title: "Second", message: "Restored") == true)
+        let notice = try #require(fixture.notifications.notices.first)
+        #expect(await fixture.notifications.focus(notice.id))
+        #expect(fixture.hosts[0].focusCount == 1 && fixture.hosts[1].focusCount == 0)
+        #expect(!pane.isClosed && fixture.hosts[0].gusttyForegroundUtility?.pane === pane)
+        #expect(fixture.notifications.notices.map(\.title) == ["Second"])
+        #expect(first.notify?(title: "Closing", message: "") == true)
+        let session = try #require(fixture.hosts[0].gusttyForegroundUtility)
+        fixture.store.dismiss(terminal: session.terminalID, token: session.id, restoreFocus: false)
+        #expect(fixture.notifications.notices.map(\.title) == ["Second"])
+        _ = try fixture.open(0)
+        #expect(fixture.instance.contexts[2].notify?(title: "Replacement", message: "") == true)
+        first.dismissNotification?()
+        #expect(first.notify?(title: "Stale", message: "") == false && first.isFocused == false)
+        #expect(fixture.notifications.notices.map(\.title) == ["Second", "Replacement"])
+        fixture.store.prepareForTermination()
+        #expect(fixture.notifications.notices.isEmpty)
+    }
+
     @Test func clientExitKeepsUnsavedExtensionUntilTheUserConfirmsDismissal() async throws {
         let fixture = try Fixture()
         let pane = try fixture.open(0), terminal = fixture.terminals[0]
@@ -188,11 +214,15 @@ struct GusttyExtensionLifecycleTests {
         let instance = RestorationFixtureExtension()
         let store: GusttyForegroundUtilityStore
 
+        let notifications: GusttyExtensionNotifications
+
         init() throws {
+            notifications = .init(terminals: registry)
             for terminal in terminals { registry.register(terminal) }
             let module = try GusttyNativeExtension(name: "fixture", bundle: .main, instance: instance, fingerprint: "fixture")
             let targets = Dictionary(uniqueKeysWithValues: zip(terminals.map(\.id), hosts))
             store = GusttyForegroundUtilityStore(terminals: registry, panes: GusttyPaneRegistry(terminals: registry),
+                notifications: notifications,
                 loadExtension: { _, _ in module }, resolve: { targets[$0] })
         }
 
