@@ -594,6 +594,16 @@ The adapter maps these [documented hooks](https://code.claude.com/docs/en/hooks)
 
 Permission reports may lack a tool-call ID, so an individual parallel tool result never clears a permission wait. The batch boundary does. Subagent events, unrelated sessions, previous prompt IDs, duplicate prompts, and stale reports cannot overwrite the main run. `/clear` can bind its new session in the same process. A fresh tool start after Stop can indicate another Stop hook continued the prompt and returns the row to Working.
 
+Claude `/btw` remains outside the main reducer. In Claude Code 2.1.336 it emits
+`SubagentStop` without a corresponding `UserPromptSubmit` or `SubagentStart`.
+An overlapping side answer shares the main prompt ID; an idle side answer can
+have a different one. Main hooks retain their identity after the side answer.
+The [hook reference](https://code.claude.com/docs/en/hooks#subagentstop) also
+documents `SubagentStop` for internal features such as prompt suggestions, with
+an empty `agent_type` or the session's `--agent` name. Neither identifies `/btw`
+reliably. Keep these events out of main status, notifications and restoration;
+reporting side-question activity needs a distinguishable start/end lifecycle.
+
 Only allowlisted lifecycle metadata crosses the socket. Hooks return empty JSON and never approve, deny, answer, or continue a request. Missing prompt identity leaves the report unconfirmed. Working/Blocked expires to Unknown after five minutes without a supported report. Interruptions without a hook cannot be detected immediately. Startup/login/trust dialogs, MCP elicitation dialogs, brief-mode questions, background agents, and remote sessions are outside the initial scope.
 
 ## Agent resumption

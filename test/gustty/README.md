@@ -280,6 +280,16 @@ AskUserQuestion, a command approval, reply/batch recovery, correct session UUID
 and SessionEnd. Sidebar rendering, toast routing/focus and GUI process-exit
 removal are separate checks.
 
+A headless hook capture with Claude Code 2.1.336 covered `/btw` both while idle
+and during a main response, followed by another main prompt with a question.
+The overlapping side answer emitted `SubagentStop` with the main prompt ID,
+without a side-question start hook. Main completion and subsequent prompt/tool
+reports retained their expected IDs. The idle side answer used a different
+prompt ID. [Side-question regression tests](../../macos/Tests/GusttyClaudeSideQuestionTests.swift)
+exercise the production decoder and reducer with these event sequences, plus
+main permission waits and failures. This capture does not validate sidebar
+rendering or add status support for the side question itself.
+
 To repeat the headless check with a verified built app:
 
 ```sh
