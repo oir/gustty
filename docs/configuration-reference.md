@@ -8,6 +8,37 @@ other inherited options are documented in
 Each setting below can be changed with **Reload Configuration**
 (**Command-Shift-comma**). Provider version checks affect future launches and
 restored sessions; they don't change an agent that's already running.
+Registered agent commands take effect in newly opened terminals after reloading.
+
+## `gustty-agent-command`
+
+**Default:** none · **Repeatable**
+
+Registers an executable on PATH for automatic custom-agent tracking in zsh,
+bash and fish. After reloading the configuration and opening a new terminal,
+`my-harness ...` uses Gustty's custom launcher. Existing shells keep their
+previous registrations until you reopen them.
+
+```ini
+gustty-agent-command = my-harness
+gustty-agent-command = another-harness
+```
+
+Each value is a command name, without paths or arguments: 1–64 lowercase ASCII
+letters, digits, dots, underscores or hyphens, starting with a letter. `codex`,
+`claude`, `gustty` and `ghostty` are reserved. Existing functions and built-ins
+take precedence. zsh/bash aliases that add options to the same command still use
+its tracked wrapper; Fish aliases are functions and are left unchanged.
+Up to 64 distinct names can be registered; duplicates are ignored. An empty
+value clears the accumulated list:
+
+```ini
+gustty-agent-command =
+```
+
+The command name becomes the custom agent's identifier and display name. The
+program still needs to implement the [custom harness protocol](custom-agents.md).
+That guide also covers explicit launches, bypasses and the integration opt-out.
 
 ## `gustty-agent-icon`
 

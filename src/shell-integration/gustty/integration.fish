@@ -1,4 +1,31 @@
-# App-owned diagnostics; sourced only by a Gustty terminal's integration.
+# App-owned wrappers and diagnostics; sourced only by a Gustty terminal's integration.
+function __gustty_install_agent_commands
+    if not test -n "$GUSTTY_TERMINAL_ID"; or not test -x "$GUSTTY_CLI"; or test "$GUSTTY_DISABLE_CUSTOM_AGENT_INTEGRATION" = 1
+        return
+    end
+    if test -n "$GUSTTY_AGENT_ID$CODEX_THREAD_ID$CLAUDECODE"; or test (string length -- "$GUSTTY_AGENT_COMMANDS") -gt 4160
+        return
+    end
+    for gustty_command in (string split : -- "$GUSTTY_AGENT_COMMANDS")
+        string match --quiet --regex '^[a-z][a-z0-9._-]{0,63}$' -- "$gustty_command"; or continue
+        # Fish keywords are not all reported by `type`, and cannot be functions.
+        contains -- "$gustty_command" codex claude gustty ghostty and argparse begin break builtin case command continue else end eval exec for function if not or read return set status string switch test time while; and continue
+        set -l gustty_kind (type --type -- "$gustty_command" 2>/dev/null)
+        if test (count $gustty_kind) -gt 0; and test "$gustty_kind" != file
+            continue
+        end
+        function $gustty_command --inherit-variable gustty_command
+            if test -x "$GUSTTY_CLI"
+                "$GUSTTY_CLI" +gustty agents auto-custom -- $gustty_command $argv
+            else
+                command $gustty_command $argv
+            end
+        end
+    end
+end
+__gustty_install_agent_commands
+functions --erase __gustty_install_agent_commands
+
 function __gustty_report_integrations --on-event fish_prompt
     set -l gustty_previous_status $status
     if not test -n "$GUSTTY_TERMINAL_ID"; or not test -x "$GUSTTY_CLI"

@@ -18,7 +18,44 @@ change easier. Codex and Claude Code continue to use their existing adapters.
 
 ## Launch a harness
 
-Run this in an otherwise idle Gustty terminal:
+Register the executable name in your [Gustty configuration](configuration.md):
+
+```ini
+gustty-agent-command = my-harness
+```
+
+Reload Configuration, then open a new terminal. With zsh, bash or fish shell
+integration enabled, you can launch the harness normally:
+
+```sh
+my-harness --model YOUR_MODEL
+```
+
+The name must resolve to an executable on PATH. Gustty uses it as the app
+identifier and display name, and forwards all arguments unchanged. Registration
+sets up launching; the harness still needs to [report its activity](#report-activity).
+Repeat the setting to register more programs. See
+[`gustty-agent-command`](configuration-reference.md#gustty-agent-command) for
+name rules and resetting the list.
+
+Existing shell functions and built-in commands take precedence. In zsh and bash,
+an alias such as `alias my-harness='my-harness --model x'` keeps its added options
+and still uses the tracked wrapper. Fish aliases are functions, so they are left
+unchanged and are not wrapped.
+
+Gustty does not classify a custom command's arguments: foreground `--help` and
+`--version` invocations are tracked too, until the process exits.
+Use `command my-harness`, an explicit executable path, or `env my-harness` to
+bypass automatic tracking. `GUSTTY_DISABLE_CUSTOM_AGENT_INTEGRATION=1` disables
+automatic tracking for all registered commands. Noninteractive launches without
+a foreground terminal and launches inside an existing agent session also pass
+through. If Gustty cannot register the agent, it prints a diagnostic and starts
+the program normally.
+
+### Explicit launches
+
+To choose a different identifier or display name, use the launcher directly in
+an otherwise idle Gustty terminal. This also works without shell integration:
 
 ```sh
 "$GUSTTY_CLI" +gustty agents run --app my-harness --name "My Harness" -- my-harness
@@ -30,15 +67,6 @@ it defaults to the identifier. Put the executable and all its arguments after
 `--`. The executable can be on PATH or given as a path. Gustty preserves the
 arguments, foreground terminal, process ID and exit status. It does not install
 hooks or inspect the program's output.
-
-For a convenient launch command, put a function in your shell configuration.
-For example, in zsh or bash:
-
-```sh
-my-agent() {
-  "$GUSTTY_CLI" +gustty agents run --app my-harness --name "My Harness" -- my-harness "$@"
-}
-```
 
 Each pane supports one tracked agent. Launch the long-running harness itself, or
 a wrapper that uses `exec` to start it. A wrapper that starts a detached child

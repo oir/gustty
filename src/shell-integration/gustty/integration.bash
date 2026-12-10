@@ -1,4 +1,32 @@
-# App-owned diagnostics; sourced only by a Gustty terminal's integration.
+# App-owned wrappers and diagnostics; sourced only by a Gustty terminal's integration.
+function __gustty_install_agent_commands() {
+  [[ -n "$GUSTTY_TERMINAL_ID" && -x "$GUSTTY_CLI" && "$GUSTTY_DISABLE_CUSTOM_AGENT_INTEGRATION" != 1 ]] || return 0
+  [[ -z "$GUSTTY_AGENT_ID$CODEX_THREAD_ID$CLAUDECODE" && ${#GUSTTY_AGENT_COMMANDS} -le 4160 ]] || return 0
+  local gustty_commands="$GUSTTY_AGENT_COMMANDS" gustty_command gustty_kind
+  while [[ -n "$gustty_commands" ]]; do
+    gustty_command="${gustty_commands%%:*}"
+    if [[ "$gustty_commands" == *:* ]]; then gustty_commands="${gustty_commands#*:}"; else gustty_commands=; fi
+    # Only a validated literal command name enters generated shell code;
+    # paths, arguments and other environment values are read at invocation.
+    [[ "$gustty_command" == [a-z]* && "$gustty_command" != *[!a-z0-9._-]* && ${#gustty_command} -le 64 ]] || continue
+    case "$gustty_command" in codex|claude|gustty|ghostty) continue ;; esac
+    # Aliases can add options to the wrapper. Look through them so an
+    # underlying user function, builtin or keyword still takes precedence.
+    gustty_kind="$(builtin type -at -- "$gustty_command")" || builtin true
+    case "$gustty_kind" in *function*|*builtin*|*keyword*) continue ;; esac
+    builtin eval "function $gustty_command {
+      if [[ -x \"\$GUSTTY_CLI\" ]]; then
+        \"\$GUSTTY_CLI\" +gustty agents auto-custom -- $gustty_command \"\$@\"
+      else
+        builtin command $gustty_command \"\$@\"
+      fi
+    }"
+  done
+  return 0
+}
+__gustty_install_agent_commands
+builtin unset -f __gustty_install_agent_commands
+
 function __gustty_report_integrations() {
   [[ -n "$GUSTTY_TERMINAL_ID" && -x "$GUSTTY_CLI" ]] || return 0
   [[ -z "$GUSTTY_AGENT_ID$CODEX_THREAD_ID$CLAUDECODE" ]] || return 0

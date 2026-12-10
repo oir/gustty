@@ -232,6 +232,16 @@ It checks report ordering, launch-token isolation, status and resume clearing,
 literal launch arguments, PID/TTY preservation, failed-exec cleanup and exact
 argv/cwd restoration. These checks use a disposable executable and private socket.
 
+`GusttyAgentCommandTests`, the config-loader and terminal-environment tests cover
+registration validation, includes, resets, reloads and the per-pane command list.
+`test-agent-shell.py` checks registered command wrappers in zsh, bash and fish,
+including alias startup order, preservation of functions/built-ins/keywords,
+bypasses and literal argument forwarding.
+`test-provider-cli.py` also runs those wrappers in private PTYs against the built
+CLI, registering a disposable harness and reporting Working/Done. It checks
+automatic-launch fallback, nested launches and PATH lookup for custom harnesses,
+Codex and Claude without using the desktop or a real agent account.
+
 ## Live provider checks
 
 Automated providers are substitutes. After their checks pass, validate an actual

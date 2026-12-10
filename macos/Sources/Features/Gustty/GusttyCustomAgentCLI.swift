@@ -37,16 +37,42 @@ enum GusttyCustomAgentCLI {
             args.removeFirst(2)
         }
         if args == ["agents", "report-custom"] { return report(environment: environment, socket: socket) }
-        guard args.starts(with: ["agents", "run"]) else { return nil }
+        let automatic = args.starts(with: ["agents", "auto-custom"])
+        guard automatic || args.starts(with: ["agents", "run"]) else { return nil }
         do {
-            let invocation = try parseLaunch(Array(args.dropFirst(2)))
+            let invocation: Invocation
+            if automatic {
+                guard args.count >= 4, args[2] == "--", GusttyAgentCommands.validName(args[3]) else {
+                    throw failure("Use agents auto-custom -- COMMAND [ARGUMENTS...]")
+                }
+                invocation = .init(app: args[3], name: args[3], executable: args[3], arguments: Array(args.dropFirst(4)))
+            } else {
+                invocation = try parseLaunch(Array(args.dropFirst(2)))
+            }
             let executable = try resolveExecutable(invocation.executable, environment: environment)
-            try launch(.init(app: invocation.app, executable: executable), name: invocation.name,
-                       arguments: invocation.arguments, environment: environment, socket: socket)
+            if automatic && !shouldTrackAutomatically(invocation.executable, environment: environment,
+                foregroundTTY: isatty(STDIN_FILENO) == 1 && isatty(STDOUT_FILENO) == 1 && tcgetpgrp(STDIN_FILENO) == getpgrp()) {
+                try GusttyProviderCLI.replaceProcess(executable, arguments: invocation.arguments, provider: invocation.name)
+            }
+            do {
+                try launch(.init(app: invocation.app, executable: executable), name: invocation.name,
+                           arguments: invocation.arguments, environment: environment, socket: socket)
+            } catch {
+                guard automatic else { throw error }
+                FileHandle.standardError.write(Data("Gustty: tracking unavailable (\(error)); starting \(invocation.name) normally.\n".utf8))
+                try GusttyProviderCLI.replaceProcess(executable, arguments: invocation.arguments, provider: invocation.name)
+            }
         } catch {
             FileHandle.standardError.write(Data("Gustty: \(error)\n".utf8))
             return 1
         }
+    }
+
+    static func shouldTrackAutomatically(_ command: String, environment: [String: String], foregroundTTY: Bool) -> Bool {
+        foregroundTTY && GusttyAgentCommands.registered(command, environment: environment)
+            && environment["GUSTTY_DISABLE_CUSTOM_AGENT_INTEGRATION"] != "1"
+            && environment["GUSTTY_TERMINAL_ID"].flatMap(UUID.init(uuidString:)) != nil
+            && ["GUSTTY_AGENT_ID", "CODEX_THREAD_ID", "CLAUDECODE"].allSatisfy { environment[$0, default: ""].isEmpty }
     }
 
     static func launch(_ launch: GusttyCustomAgent.Launch, name: String, arguments: [String],

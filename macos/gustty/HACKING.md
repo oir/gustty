@@ -462,6 +462,22 @@ Independent `GUSTTY_DISABLE_CODEX_INTEGRATION` and
 Tracking failure starts the original CLI normally; failed exec unregisters the
 attempt before fallback. Explicit launchers continue to report errors directly.
 
+`gustty-agent-command` adds custom executable names to the same shell integration.
+The app exports the effective, bounded list as `GUSTTY_AGENT_COMMANDS` for each
+new terminal, replacing inherited registrations even when the new list is empty.
+Reloading affects newly created panes; existing shells keep their snapshot.
+`gustty/integration.{zsh,bash,fish}` validates each name before defining a function,
+preserves existing functions and built-ins, and calls the internal
+`agents auto-custom -- COMMAND ...` entry point. zsh/bash lookup checks past
+aliases for those protected commands, allowing aliases that only add options
+to reach the wrapper regardless of startup order. Fish aliases remain functions
+and are not wrapped. The launcher checks the exact registration, foreground TTY,
+absence of an enclosing agent and the
+`GUSTTY_DISABLE_CUSTOM_AGENT_INTEGRATION` opt-out before using the existing custom
+registration/reporting contract. It forwards arguments without provider-specific
+classification or hooks. Failed registration falls back to the executable;
+`command NAME`, paths and `env NAME` bypass the shell function.
+
 Each terminal receives `GUSTTY_TERMINAL_ID`, `GUSTTY_SOCKET` and `GUSTTY_CLI`.
 Launchers register without selecting a pane; process exit removes the row even
 without a SessionEnd hook. Internal `agents codex-hook` / `agents claude-hook`
