@@ -148,7 +148,9 @@ the UI process writes only fixture data.
 Native agent and extension notifications use a recording client in these isolated
 control and restoration identities. The notification scenarios retain their
 delivery/removal logs and app-window captures without asking for OS permission or
-adding fake alerts to Notification Center. The extension scenario also checks
+adding fake alerts to Notification Center. They check the top-right toast default
+and moving a visible toast between corners on reload while preserving terminal
+input. The extension scenario also checks
 live keyboard focus, preserves a text-field draft during notification delivery,
 returns to its originating view on click, and clears notifications when that
 view closes. Unit tests exercise authorization, cancellation, late delivery and

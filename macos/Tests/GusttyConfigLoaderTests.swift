@@ -4,6 +4,33 @@ import Testing
 @testable import Ghostty
 
 struct GusttyConfigLoaderTests {
+    @MainActor @Test func notificationPositionFollowsIncludesResetAndReload() throws {
+        let files = try Files()
+        let base = try files.write("ghostty", "gustty-notification-position = bottom-right\n")
+        try files.write("gustty", "gustty-notification-position = top-right\nconfig-file = alerts\n")
+        try files.write("alerts", "gustty-notification-position = bottom-right\n")
+        let raw = try #require(ghostty_config_new())
+        try GusttyConfigLoader.load(into: raw, overrides: files.overlay,
+                                    loadInherited: { ghostty_config_load_file($0, base.path) }, loadArguments: { _ in })
+        let config = Ghostty.Config(config: raw, finalize: true)
+        #expect(config.errors.isEmpty && config.gustty.appearance.notificationPosition == .bottomRight)
+        let clone = Ghostty.Config(clone: raw, gustty: config.gustty)
+        #expect(clone.gustty.appearance.notificationPosition == .bottomRight)
+
+        let editable = try TemporaryConfig("# Use defaults\n")
+        #expect(editable.gustty.appearance.notificationPosition == .topRight)
+        try editable.reload("gustty-notification-position = bottom-right\ngustty-notification-position = invalid\n")
+        #expect(editable.gustty.appearance.notificationPosition == .bottomRight)
+        #expect(editable.errors.count == 1)
+        #expect(editable.errors.first?.contains("gustty-notification-position: expected top-right or bottom-right") == true)
+        try editable.reload("gustty-notification-position = bottom-right\ngustty-notification-position =\n")
+        #expect(editable.errors.isEmpty && editable.gustty.appearance.notificationPosition == .topRight)
+        try editable.reload("gustty-notification-position = bottom-right\n")
+        #expect(editable.errors.isEmpty && editable.gustty.appearance.notificationPosition == .bottomRight)
+        try editable.reload("# Removed the override\n")
+        #expect(editable.errors.isEmpty && editable.gustty.appearance.notificationPosition == .topRight)
+    }
+
     @MainActor @Test func extensionNotificationSettingsFollowIncludesResetsAndReloads() throws {
         let files = try Files()
         let base = try files.write("ghostty", "gustty-extension-notify = persistent\n")

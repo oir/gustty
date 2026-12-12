@@ -1175,9 +1175,9 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
                 }
                 TerminalView(ghostty: ghostty, viewModel: self, delegate: self)
             }
-            .overlay(alignment: .bottomTrailing) {
+            .overlay {
                 if GusttyWindowController.showsSidebar {
-                    GusttyToastsView(store: .shared, tabID: gusttyTabID)
+                    GusttyToastsView(ghostty: ghostty, store: .shared, tabID: gusttyTabID)
                 }
             }
         }

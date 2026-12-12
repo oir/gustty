@@ -3,6 +3,7 @@ import SwiftUI
 /// An in-window overlay: status changes never activate a window or take focus.
 /// Only the key window draws toasts from its own native tab group.
 struct GusttyToastsView: View {
+    @ObservedObject var ghostty: Ghostty.App
     @ObservedObject var store: GusttyAgentStore
     @ObservedObject var windows: GusttyWindowController = .shared
     @ObservedObject var extensions: GusttyExtensionNotifications = .shared
@@ -11,6 +12,18 @@ struct GusttyToastsView: View {
     @State private var errorMessage: String?
 
     var body: some View {
+        // Size to the window, even when the stack is taller, so overflow stays
+        // anchored to the selected corner instead of centering the whole stack.
+        Color.clear.overlay(alignment: ghostty.gusttyConfiguration.appearance.notificationPosition == .topRight
+                            ? .topTrailing : .bottomTrailing) {
+            toastStack
+        }
+        .alert("Could Not Focus Pane", isPresented: Binding(
+            get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } }
+        )) { Button("OK") { errorMessage = nil } } message: { Text(errorMessage ?? "") }
+    }
+
+    private var toastStack: some View {
         VStack(alignment: .trailing, spacing: 8) {
             if activeState == .key {
                 ForEach(store.toasts(in: windows.windowID(containing: tabID))) { toast in
@@ -61,9 +74,6 @@ struct GusttyToastsView: View {
             }
         }
         .padding(12)
-        .alert("Could Not Focus Pane", isPresented: Binding(
-            get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } }
-        )) { Button("OK") { errorMessage = nil } } message: { Text(errorMessage ?? "") }
     }
 
     private func extensionToast(_ notice: GusttyExtensionNotifications.Notice) -> some View {

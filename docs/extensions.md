@@ -285,7 +285,9 @@ The return value is `false` for invalid input, a closed or unmounted view, or
 disabled notifications. `true` means accepted; macOS permission and Focus settings
 still determine whether a native alert or sound is delivered.
 
-Extension toasts default to eight seconds with no sound. Users can configure
+Extension toasts default to the top right, last eight seconds and have no sound.
+Their [position](configuration-reference.md#gustty-notification-position) is shared
+with agent toasts. Users can configure
 [`gustty-extension-notify`](configuration-reference.md#gustty-extension-notify)
 and [`gustty-extension-sound`](configuration-reference.md#gustty-extension-sound)
 independently of agent alerts.
