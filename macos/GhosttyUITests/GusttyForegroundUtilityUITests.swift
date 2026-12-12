@@ -165,6 +165,8 @@ final class GusttyForegroundUtilityUITests: GhosttyCustomConfigCase {
         try notify("Saved while focused")
         let toast = window.buttons["gustty-extension-toast-\(first)"]
         XCTAssertTrue(toast.waitForExistence(timeout: 5))
+        XCTAssertLessThan(toast.frame.maxY, window.frame.midY, "Extension toasts use the same top-right default")
+        XCTAssertGreaterThan(toast.frame.midX, window.frame.midX)
         app.typeText("-draft")
         XCTAssertEqual(draft.value as? String, "preserve-draft", "Notification must not steal the field editor")
         XCTAssertEqual(try invoke(["action": "get-context"])["isFocused"] as? Bool, true)

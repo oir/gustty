@@ -141,6 +141,10 @@ Where an enabled alert appears depends on where the agent is:
 
 Native alerts show the session name and folder.
 
+In-app toasts appear at the top right by default. Set
+[`gustty-notification-position = bottom-right`](configuration-reference.md#gustty-notification-position)
+to move them to the bottom right. The setting also applies to extension toasts.
+
 `gustty-agent-notify-needs-input` defaults to `persistent`, and
 `gustty-agent-notify-done` defaults to `temporary`. Both accept these values:
 

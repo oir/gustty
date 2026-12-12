@@ -172,6 +172,21 @@ of other icons.
 Ghostty's built-in alternate icons and `custom-style` use Gustty's icon instead.
 The inherited icon frame and color settings have no effect in Gustty.
 
+## `gustty-notification-position`
+
+**Default:** `top-right` · **Values:** `top-right`, `bottom-right`
+
+Places in-app notification toasts in the selected corner of the window. Applies
+to both agent and extension notifications. The top-right default keeps toasts
+away from the bottom of the terminal, where you usually type.
+
+```ini
+gustty-notification-position = bottom-right
+```
+
+**Reload Configuration** moves visible toasts without replaying notifications or
+resetting their timers. This setting doesn't change native macOS notifications.
+
 ## `gustty-agent-notify-needs-input`
 
 **Default:** `persistent` · **Values:** `temporary`, `persistent`, `off`

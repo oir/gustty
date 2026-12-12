@@ -7,6 +7,7 @@ struct GusttyAppearance: Equatable {
     enum AgentSort: String { case fixed, priority }
     enum StatusDisplay: String { case icons, text, both }
     enum AgentDensity: String { case comfortable, tight, compact }
+    enum NotificationPosition: String { case topRight = "top-right", bottomRight = "bottom-right" }
     /// The bundled app icons. `macos-icon = custom` still takes a user's image.
     enum AppIconStyle: String { case system, light }
 
@@ -18,6 +19,7 @@ struct GusttyAppearance: Equatable {
     var statusDisplay: StatusDisplay = .icons
     var agentDensity: AgentDensity = .comfortable
     var appIcon: AppIconStyle = .system
+    var notificationPosition: NotificationPosition = .topRight
 
     /// Empty values reset to defaults, as they do for Ghostty's scalar settings.
     mutating func apply(key: String, value: String?) -> String? {
@@ -66,6 +68,12 @@ struct GusttyAppearance: Equatable {
                 return "expected a width from 120 to 600 points"
             }
             sidebarWidth = width
+        case "gustty-notification-position":
+            if value == "" { notificationPosition = defaults.notificationPosition; return nil }
+            guard let value, let position = NotificationPosition(rawValue: value) else {
+                return "expected top-right or bottom-right"
+            }
+            notificationPosition = position
         case "gustty-app-icon":
             if value == "" { appIcon = defaults.appIcon; return nil }
             // The former name still selects the system-rendered bundle icon.

@@ -73,6 +73,7 @@ enum GusttyConfigLoader {
             # gustty-agent-density = comfortable
             # gustty-agent-show-folder = true
             # gustty-sidebar-width = 180
+            # gustty-notification-position = top-right
             # gustty-agent-notify-needs-input = persistent
             # gustty-agent-notify-done = temporary
             # gustty-agent-sound-needs-input = default

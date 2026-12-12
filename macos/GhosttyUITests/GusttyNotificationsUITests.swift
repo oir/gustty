@@ -44,7 +44,10 @@ final class GusttyNotificationsUITests: GhosttyCustomConfigCase {
         let writing = try focused()
         app.typeText("preserve-")
         try report(alpha, "blocked")
-        XCTAssertTrue(source.buttons["gustty-toast-\(alpha)"].waitForExistence(timeout: 5))
+        let initialToast = source.buttons["gustty-toast-\(alpha)"]
+        XCTAssertTrue(initialToast.waitForExistence(timeout: 5))
+        XCTAssertLessThan(initialToast.frame.maxY, source.frame.midY, "Agent toasts default to the top right")
+        XCTAssertGreaterThan(initialToast.frame.midX, source.frame.midX)
         XCTAssertTrue(events(log).isEmpty, "The active native window uses only an in-app toast")
         app.typeText("input\n")
         gusttyWaitForText("ECHO: preserve-input", in: source.textViews.firstMatch)
@@ -111,6 +114,29 @@ final class GusttyNotificationsUITests: GhosttyCustomConfigCase {
         try report(alpha, "blocked")
         let toast = active.buttons["gustty-toast-\(alpha)"]
         XCTAssertTrue(toast.waitForExistence(timeout: 5))
+        let originalLabel = toast.label
+        try reload("""
+        gustty-agent-notify-needs-input = persistent
+        gustty-agent-notify-done = temporary
+        gustty-notification-position = bottom-right
+        """)
+        let atBottom = NSPredicate { _, _ in toast.exists && toast.frame.minY > active.frame.midY }
+        wait(for: [XCTNSPredicateExpectation(predicate: atBottom, object: nil)], timeout: 5)
+        XCTAssertGreaterThan(toast.frame.midX, active.frame.midX)
+        gusttyCapture(active, "notifications-position-bottom-right")
+        app.typeText("position-")
+        try reload("""
+        gustty-agent-notify-needs-input = persistent
+        gustty-agent-notify-done = temporary
+        gustty-notification-position = top-right
+        """)
+        let atTop = NSPredicate { _, _ in toast.exists && toast.frame.maxY < active.frame.midY }
+        wait(for: [XCTNSPredicateExpectation(predicate: atTop, object: nil)], timeout: 5)
+        XCTAssertEqual(toast.label, originalLabel, "Position changes keep the existing notification")
+        XCTAssertEqual(events(log).filter { $0["action"] == "deliver" }.count, 2, "Moving a toast must not replay notifications")
+        app.typeText("reload\n")
+        gusttyWaitForText("ECHO: position-reload", in: active.textViews.firstMatch)
+        gusttyCapture(active, "notifications-position-top-right-after-reload")
         try report(alpha, "done")
         let finished = NSPredicate { _, _ in toast.exists && toast.label.contains("finished") }
         wait(for: [XCTNSPredicateExpectation(predicate: finished, object: nil)], timeout: 5)

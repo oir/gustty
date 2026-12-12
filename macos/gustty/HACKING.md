@@ -269,6 +269,14 @@ filters disabled events without generating new ones, and switching back to
 temporary uses the original deadline. The view displays at most three toasts per
 native window while retaining older persistent events until acknowledged.
 
+The shared toast overlay observes `gusttyConfiguration.appearance` and places
+agent and extension toasts according to `gustty-notification-position`
+(`top-right` by default, or `bottom-right`). Reloading moves the existing stack;
+it doesn't recreate notification state or reset expiry. The overlay adds no
+hit area outside its cards, so the terminal remains interactive. An aligned
+overlay keeps the stack anchored to the selected corner even when the stack is
+taller than the window.
+
 [GusttyNotifications](../Sources/Features/Gustty/GusttyNotifications.swift)
 owns native request tokens, coalesces concurrent permission requests and removes
 pending/delivered notifications on focus, resolution, dismissal or exit. It

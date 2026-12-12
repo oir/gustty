@@ -26,7 +26,7 @@ struct GusttyConfig {
     init(diagnostics: [String], readFile: (String) throws -> String = {
         try String(contentsOfFile: $0, encoding: .utf8)
     }) {
-        let pattern = #"^(/.*):([0-9]+):(gustty-agent-icon|gustty-agent-label|gustty-agent-sort|gustty-agent-status-display|gustty-agent-density|gustty-agent-show-folder|gustty-sidebar-width|gustty-app-icon|gustty-agent-notify-needs-input|gustty-agent-notify-done|gustty-agent-sound-needs-input|gustty-agent-sound-done|gustty-extension-notify|gustty-extension-sound|gustty-extension|gustty-keybind|gustty-codex-version-check|gustty-claude-version-check|gustty-agent-command): unknown field$"#
+        let pattern = #"^(/.*):([0-9]+):(gustty-agent-icon|gustty-agent-label|gustty-agent-sort|gustty-agent-status-display|gustty-agent-density|gustty-agent-show-folder|gustty-sidebar-width|gustty-notification-position|gustty-app-icon|gustty-agent-notify-needs-input|gustty-agent-notify-done|gustty-agent-sound-needs-input|gustty-agent-sound-done|gustty-extension-notify|gustty-extension-sound|gustty-extension|gustty-keybind|gustty-codex-version-check|gustty-claude-version-check|gustty-agent-command): unknown field$"#
         guard let expression = try? NSRegularExpression(pattern: pattern) else { return }
         var files: [String: [String]] = [:]
         for diagnostic in diagnostics {
